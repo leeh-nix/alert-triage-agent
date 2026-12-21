@@ -91,3 +91,40 @@ Section numbers (§) refer to `docs/PLAN.md`.
 **Decision:** `sim/faults.py` (fibre cut, node power failure) stays as Claude Code wrote it on Day 1. I review it line by line and own it; the README says so. Fault types added on Day 4 are mine.
 **Alternatives:** stub it and rewrite it myself against the existing tests; stub it and keep Claude's version on a side branch.
 **Why:** saves a day before the MVP deadline, the code is covered by 42 tests, and the shared `_consequences`/`_raise` structure gives me a pattern to follow for the remaining fault types. Being honest about it in the README matters more than having typed it.
+
+## 2026-12-21 — Use the MCP Python SDK 2.x (`MCPServer`), pinned `<3`
+**Decision:** write the server against `mcp` 2.3 (`mcp.server.mcpserver.MCPServer`), pinned `mcp>=2.3,<3`.
+**Alternatives:** pin `mcp<2` and use `FastMCP`, which most tutorials show.
+**Why:** 2.x is current and installed; in 2.x `FastMCP` was renamed `MCPServer` and other APIs changed, so v1 examples don't run. Pinning the major version stops a future 3.0 breaking the server silently. `langchain-mcp-adapters` (Day 3) talks to the server over stdio, so it does not care which SDK the server uses.
+
+## 2026-12-21 — Tools are plain functions; MCP is a thin wrapper
+**Decision:** each tool is `tool(conn, InputModel) -> OutputModel` in `netops/tools/`, listed once in `tools/registry.py`. `mcp_server.py` wraps every entry; it holds no query logic.
+**Alternatives:** write the SQL directly inside `@server.tool()` functions.
+**Why:** the tools can be unit tested without MCP, the evaluator and baselines can call them directly, and swapping the transport (or SDK version) touches one file.
+
+## 2026-12-21 — MCP input schemas generated from the Pydantic input models
+**Decision:** `_signature_from_model` builds each MCP handler's signature from its input model's fields, so bounds and descriptions are written once in `tools/schemas.py`. A test checks the advertised schema matches the model.
+**Alternatives:** hand-write a matching signature per tool (constraints in two places, can drift); take one `params: InputModel` argument (the LLM sees a nested `{"params": {...}}` object, which models fill in less reliably).
+**Why:** one source of truth with flat arguments. Known gap: the SDK drops unknown arguments instead of rejecting them. The tool layer's input models use `extra="forbid"`, and Day 3's guardrails validate against them before calling MCP; a test documents the SDK behaviour.
+
+## 2026-12-21 — A fresh read-only connection per tool call
+**Decision:** every MCP call opens `connect_readonly(db)` and closes it afterwards.
+**Alternatives:** one shared connection for the server's lifetime.
+**Why:** the SDK runs sync tools in worker threads, and a `sqlite3` connection must not be shared across threads. Opening SQLite is microseconds next to an LLM round trip. Read-only at the engine level means even a bug in a read tool cannot change data.
+
+## 2026-12-21 — The NMS clock is the newest sample in the database
+**Decision:** "now" for every relative window (`window_minutes`, `minutes_since_last_sample`) is the latest KPI timestamp (or latest alarm if there are no KPIs). `list_active_alarms` returns it as `nms_time`.
+**Alternatives:** wall-clock time; storing "now" in a new table.
+**Why:** a scenario is a snapshot from January 2026, so wall-clock time would put every alarm months in the past. The KPI poller runs to the end of the scenario, so this equals the scenario's `window_end` (tested), with no schema change.
+
+## 2026-12-21 — Tool output conventions
+**Decision:** lists are capped (default 50-100, max 200); a capped list says so with `total` plus `truncated` or `next_offset`. Alarms are returned oldest first. Unknown IDs and impossible requests raise `ToolInputError`, which reaches the model as an `is_error` result with a readable message (for example, "rx_power_dbm is reported per port on AGG1; pass port_id, one of: ..."). An empty KPI window is not an error: an element that stopped reporting is evidence.
+**Why:** compact, predictable outputs keep token cost down, and the agent must know when it saw only part of a list. Oldest first because the first alarm of a burst is often the root. A readable error lets the model correct itself in one step instead of guessing.
+
+## 2026-12-21 — `get_service_path` orients hops along the service
+**Decision:** each hop is reported as `from_ne_id -> to_ne_id` in the service's direction (access end first), worked out by walking the path, plus an `elements` list.
+**Why:** a link's `a`/`b` ends are arbitrary, so the raw link rows don't say which way the service runs; the agent needs "upstream of this element" to reason about root vs symptom.
+
+## 2026-12-21 — `search_runbooks` is a stub until Day 4
+**Decision:** the tool is registered now and returns no results plus a note saying runbook search is not available.
+**Why:** keeps the tool list (and so the Day 3 prompt) stable, and the stub never invents runbook text.
