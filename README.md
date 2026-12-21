@@ -10,7 +10,7 @@ Detection produces alerts; triaging those alerts is the next problem. This proje
 
 _(Draft: rewrite in your own words.)_
 
-Status: **Day 1** — simulator foundation (schema, topology generator, two fault types with ground truth). See `docs/PLAN.md` for the full plan and `DECISIONS.md` for design choices.
+Status: **Day 2** — simulator foundation (schema, topology generator, two fault types with ground truth), plus nine read tools served over MCP. See `docs/PLAN.md` for the full plan and `DECISIONS.md` for design choices.
 
 ## Run locally
 
@@ -31,6 +31,16 @@ Inspect the database with any SQLite browser, or:
 ```bash
 sqlite3 data/scenarios/s0007-fibre_cut.db "SELECT * FROM alarms ORDER BY raised_at;"
 ```
+
+## MCP server
+
+The read tools (alarms, inventory, topology, services, KPIs, runbook search stub) are served over MCP (stdio) against one scenario database:
+
+```bash
+netops-mcp --db data/scenarios/s0007-fibre_cut.db
+```
+
+Every tool uses a read-only database connection. Write tools (tickets, acknowledgements) come later, behind a human approval gate.
 
 ## Development note
 
