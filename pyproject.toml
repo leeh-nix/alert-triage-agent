@@ -25,6 +25,7 @@ dev = ["pytest>=8"]
 [project.scripts]
 netops-sim = "netops.sim.scenarios:main"
 netops-mcp = "netops.mcp_server:main"
+netops-triage = "netops.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
