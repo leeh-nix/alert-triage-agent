@@ -13,6 +13,10 @@ dependencies = [
     # MCP Python SDK. Pinned to 2.x: v2 renamed FastMCP to MCPServer and changed
     # other APIs, and mcp_server.py is written against 2.x.
     "mcp>=2.3,<3",
+    # Agent graph (Day 3). 1.x; written against 1.3.
+    "langgraph>=1.3,<2",
+    # Gemini API client (Day 3). Written against 3.12.
+    "google-genai>=3.12,<4",
 ]
 
 [project.optional-dependencies]
