@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+*.egg-info/
+.pytest_cache/
+# Generated scenario databases are reproducible from their seed; ground-truth JSON is kept.
+data/scenarios/*.db
