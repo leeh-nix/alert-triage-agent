@@ -34,4 +34,4 @@ sqlite3 data/scenarios/s0007-fibre_cut.db "SELECT * FROM alarms ORDER BY raised_
 
 ## Development note
 
-I built this project with Claude Code as an assistant: it wrote the scaffolding (packaging, schema, data plumbing, tests for its own code), explained it, and reviewed my code. I wrote the core logic myself: the fault cascades, the rule-based baseline, the evaluation metrics and the guardrails. Design decisions are logged in `DECISIONS.md`, and the commit history is kept in small steps.
+I built this project with Claude Code as an assistant: it wrote the scaffolding (packaging, schema, data plumbing, tests for its own code), explained it, and reviewed my code. I wrote the core logic myself: the rule-based baseline, the evaluation metrics, the guardrails, and the fault cascades from Day 4 on. The first two fault cascades (fibre cut, node power failure) were written by Claude Code on Day 1, before this split was agreed; I reviewed them line by line and own them. Design decisions are logged in `DECISIONS.md`, and the commit history is kept in small steps.

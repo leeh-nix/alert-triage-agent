@@ -23,6 +23,7 @@ Read this file first. It is the source of truth for scope and design.
 - **I write the core logic myself:** the fault cascades (`sim/faults.py`), the rule-based baseline (`eval/baselines.py`), the evaluation metrics (`eval/metrics.py`) and the guardrails (`agent/guardrails.py`).
 - **Claude Code writes the scaffolding** around them (packaging, schema, data plumbing, tool wrappers, MCP server, API, tests for its own code), **explains the key lines** of what it writes, and **summarises each session's changes**.
 - For the parts I own, Claude Code may set up stubs, signatures, docstrings and tests that define the contract, review my code and answer questions, but does not write the implementation.
+- **Exception:** the Day 1 fault cascades (fibre cut, node power failure) were written by Claude Code before this split; I review and adopt them. Later fault types are mine.
 - **Commit in small steps**, each with passing tests, so the history shows real progress.
 
 ---
@@ -382,4 +383,4 @@ Only claim what works at the moment you send it.
 - How would this scale to thousands of alarms per minute? (pre-filtering, rule-based clustering first, agent on clusters)
 - How would you evaluate it on real data without ground truth? (historical incident tickets as labels, operator feedback)
 - **Why did you build this?** Detection produces alerts and triage is the next problem; connect it to CGSTATEBot's routing and the RTI tool's approval step, and say plainly you wanted to learn to build and evaluate agents.
-- **Did you use AI?** Yes, openly: Claude Code wrote scaffolding and explained it; you wrote the fault cascades, rule baseline, metrics and guardrails, and can walk through each. Point to the README note, `DECISIONS.md` and the small-step commit history.
+- **Did you use AI?** Yes, openly: Claude Code wrote scaffolding and explained it; you wrote the rule baseline, metrics, guardrails and the later fault cascades; the first two cascades were Claude-written before the split, and you reviewed and own them. Walk through each. Point to the README note, `DECISIONS.md` and the small-step commit history.
