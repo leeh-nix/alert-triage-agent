@@ -128,3 +128,39 @@ Section numbers (§) refer to `docs/PLAN.md`.
 ## 2026-12-21 — `search_runbooks` is a stub until Day 4
 **Decision:** the tool is registered now and returns no results plus a note saying runbook search is not available.
 **Why:** keeps the tool list (and so the Day 3 prompt) stable, and the stub never invents runbook text.
+
+## 2026-12-21 — Drop `langchain-mcp-adapters`; call MCP with the SDK's own `mcp.Client`
+**Decision:** the agent talks to the MCP server through a 50-line wrapper over `mcp.Client` (`agent/nms_client.py`), not `langchain-mcp-adapters`.
+**Alternatives:** use the adapter and downgrade to `mcp<2` (rewriting the Day 2 server against `FastMCP`); wait for an adapter release that supports 2.x.
+**Why:** every released adapter (0.3.2 is the latest) requires `mcp<2` and imports `mcp.server.fastmcp`, which 2.x removed, so it cannot be installed next to our server. The graph does not need LangChain tool objects anyway: it validates arguments with our own input models and calls one method. One dependency fewer, and the MCP client code is ours to explain. Still MCP end to end: the CLI launches the server as a subprocess over stdio. Revisit if an adapter for 2.x ships.
+
+## 2026-12-21 — Our own message types and LLM wrapper instead of LangChain chat models
+**Decision:** `agent/llm.py` defines `Message`, `ToolCall`, `ToolDecl` and a `ChatModel` protocol with one async `generate` method; `GeminiChat` implements it over `google-genai`, `FakeChat` replays a script for tests.
+**Alternatives:** `langchain-google-genai` chat model with LangChain messages (another dependency not in §4); calling `google-genai` directly from the graph nodes.
+**Why:** the graph needs four fields per message, and owning them keeps the state easy to print and log. The wrapper keeps the provider swappable (Ollama later is one more class) and lets every graph test run offline. The cost is writing the Gemini conversion ourselves, including echoing Gemini 3's `thought_signature`s back, which the API requires in function-calling conversations.
+
+## 2026-12-21 — Explicit plan → act → reflect → report graph, not a prebuilt ReAct agent
+**Decision:** four named LangGraph nodes with conditional edges; `reflect` checks the budget and lets the model either call more tools or stop.
+**Alternatives:** LangGraph's prebuilt `create_react_agent`.
+**Why:** each node is a function we can test with a scripted model, the guardrails and the step budget sit at fixed, visible places, and the diagram in §8 maps one-to-one to the code. Day 4 adds `approval` and `execute` nodes after `report`.
+
+## 2026-12-21 — Run dependencies in LangGraph's context, not in the state
+**Decision:** the LLM, the MCP client, the guardrails and the budget are an `AgentContext` passed with `context=`; the state holds only data (messages, tool log, counters, report).
+**Why:** the state stays serialisable, so Day 4's interrupt-based approval can checkpoint it, and tests swap the LLM or the guardrails without touching the graph.
+
+## 2026-12-21 — A refused or failed tool call is answered, not raised
+**Decision:** a guardrail refusal, a tool error or a call beyond the budget becomes a `tool` message explaining why; the model sees it on the next turn. Refused calls do not use the budget.
+**Alternatives:** abort the run on the first bad call.
+**Why:** models often fix a wrong argument when told what was wrong, and Gemini requires an answer to every function call. The tool log records `ok` / `tool_error` / `refused` for metrics.
+
+## 2026-12-21 — The report is a separate JSON-mode call, retried once
+**Decision:** `report` calls the model with no tools and `TriageReport`'s JSON Schema as the response schema, validates with Pydantic, retries once with the validation errors, then falls back to an empty report with `needs_human=True`.
+**Why:** Gemini does not combine function calling and JSON mode reliably in one request, and the schema check must happen in our code anyway (providers do not always comply). When the budget ran out, `needs_human` is forced to true whatever the model said.
+
+## 2026-12-21 — Graph tests use stand-in guardrails; the CLI refuses to run without the real ones
+**Decision:** `agent/guardrails.py` holds signatures, docstrings and contract tests only; graph tests inject minimal stand-ins through `Guardrails(...)`. The CLI checks for `NotImplementedError` and exits with a message until all four are written.
+**Why:** the guardrails are mine to write (CLAUDE.md), yet the graph's wiring still needs tests today. The contract tests skip while a function is a stub and run as soon as it is implemented, so the suite stays green and the contract is fixed.
+
+## 2026-12-21 — Default model `gemini-3.8-flash`, overridable
+**Decision:** `GEMINI_MODEL` (or `--model`) picks the model; the default is `gemini-3.8-flash`, the current stable Flash model on Google's models page; temperature 0; the SDK retries 429/5xx with backoff.
+**Why:** Flash is cheap and fast enough for tool calling, and model names change often, so it must be a setting, not code.
