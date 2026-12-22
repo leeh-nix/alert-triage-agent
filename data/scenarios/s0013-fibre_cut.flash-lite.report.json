@@ -1,0 +1,41 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L010",
+      "fault_type": "fibre_cut",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001",
+    "ALM000002"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007"
+  ],
+  "impacted_services": [
+    "SVC009",
+    "SVC013",
+    "SVC019",
+    "SVC029",
+    "SVC032"
+  ],
+  "evidence": [
+    "ALM000001 and ALM000002 indicate loss of signal on both ends of fibre link L010 between AGG106 and RDM105 at 10:25:01Z.",
+    "Get_link shows link L010 status is down with both port operator statuses down.",
+    "Alarms ALM000003 through ALM000007 are service_unavailable symptoms triggered shortly after the link went down.",
+    "Find_services_on confirms services SVC009, SVC013, SVC019, SVC029, and SVC032 traverse link L010."
+  ],
+  "runbook_steps": [
+    "Dispatch fibre maintenance crew to inspect and repair link L010."
+  ],
+  "proposed_actions": [
+    "Dispatch field technicians to repair the cut fibre on link L010 between AGG106 and RDM105."
+  ],
+  "needs_human": false
+}

@@ -1,0 +1,37 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L055",
+      "fault_type": "fibre_cut",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005"
+  ],
+  "impacted_services": [
+    "SVC006"
+  ],
+  "evidence": [
+    "ALM000001 indicates loss of signal on AGG301-P04 / link L055 at 2026-01-15T13:43:01Z.",
+    "KPI series rx_power_dbm for AGG301-P04 drops from normal values around -11 dBm to -40 dBm right at the time of the alarm.",
+    "Alarms ALM000002, ALM000003, ALM000004, and ALM000005 are downstream symptoms caused by the severed link isolating OLT301 and its ONTs.",
+    "Service SVC006 is hosted on link L055 and fails due to path unavailability."
+  ],
+  "runbook_steps": [
+    "Identify loss of signal on aggregation port",
+    "Verify optical power levels",
+    "Dispatch fibre repair crew for link L055"
+  ],
+  "proposed_actions": [
+    "Dispatch fibre repair team to inspect link L055 between AGG301 and OLT301"
+  ],
+  "needs_human": false
+}
