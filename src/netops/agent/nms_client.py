@@ -60,16 +60,20 @@ def _content_text(result: Any) -> str:
     return "\n".join(getattr(c, "text", "") for c in result.content) or "(no content)"
 
 
-def stdio_params(db_path: str | Path) -> StdioServerParameters:
+def stdio_params(db_path: str | Path, writes: bool = False) -> StdioServerParameters:
     """How to launch the NMS server for one scenario database."""
-    return StdioServerParameters(
-        command=sys.executable, args=["-m", "netops.mcp_server", "--db", str(Path(db_path).resolve())])
+    args = ["-m", "netops.mcp_server", "--db", str(Path(db_path).resolve())]
+    return StdioServerParameters(command=sys.executable, args=[*args, "--writes"] if writes else args)
 
 
 @asynccontextmanager
-async def connect_nms(target: Any) -> AsyncIterator[NmsTools]:
-    """Open an MCP session. ``target``: a DB path (stdio) or an in-process server."""
+async def connect_nms(target: Any, writes: bool = False) -> AsyncIterator[NmsTools]:
+    """Open an MCP session. ``target``: a DB path (stdio) or an in-process server.
+
+    ``writes`` picks the write tools instead of the read tools (stdio only; an
+    in-process server was already built one way or the other).
+    """
     if isinstance(target, (str, Path)):
-        target = stdio_params(target)
+        target = stdio_params(target, writes)
     async with Client(target) as client:
         yield NmsTools(client)

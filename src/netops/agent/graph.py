@@ -1,6 +1,6 @@
 """The triage agent as a LangGraph state machine (docs/PLAN.md §8).
 
-    START -> plan -> act -> reflect -> report -> END
+    START -> plan -> act -> reflect -> report -> approval -> execute -> END
                       ^        |
                       +--------+   (reflect asks for more tools)
 
@@ -14,7 +14,12 @@
 * ``report``  : ask for a ``TriageReport`` as JSON (no tools), validate it with
                 Pydantic, retry once on failure, then run the groundedness check.
 
-Day 4 adds ``approval`` and ``execute`` after ``report`` for write actions.
+* ``approval``: pause the graph (LangGraph ``interrupt``) and wait for a human
+                to say which of the proposed write actions may run.
+* ``execute`` : run the approved ones, over a write connection opened only now.
+
+The last two are skipped when there is nothing to propose, or when the run has
+no way to write (``connect_writer`` is None), as in an evaluation run.
 
 Why an explicit graph instead of a prebuilt ReAct loop: every step is a named
 function we can unit test with a fake LLM, the step budget and the guardrails
@@ -31,15 +36,20 @@ import json
 import operator
 import time
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field, ValidationError
 
 from netops.agent import guardrails as real_guardrails
 from netops.agent import prompts
+from netops.agent.actions import ApprovalDecision, WriteAction, proposed_writes
 from netops.agent.answer import TriageReport
 from netops.agent.llm import ChatModel, Message, Usage
 from netops.agent.nms_client import NmsTools
@@ -73,7 +83,9 @@ class AgentContext:
     guardrails: Guardrails = field(default_factory=Guardrails)
     max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS
     timeout_s: float = DEFAULT_TIMEOUT_S
-    approved_tools: frozenset[str] = frozenset()  # filled by the Day 4 approval node
+    # Opens a session with the write tools. Called by ``execute``, after approval,
+    # and by nothing else. None means this run cannot write at all.
+    connect_writer: Callable[[], AbstractAsyncContextManager[NmsTools]] | None = None
 
 
 # --- State: the data of one run --------------------------------------------------------
@@ -103,6 +115,9 @@ class TriageState(TypedDict, total=False):
     report: TriageReport | None
     report_valid: bool          # False if we fell back to a placeholder report
     ungrounded_ids: list[str]
+    proposed_writes: list[WriteAction]        # what the human is asked about
+    approval: ApprovalDecision | None         # what they answered
+    write_log: list[ToolLogEntry]             # what then ran
 
 
 def initial_state(question: str = prompts.DEFAULT_QUESTION) -> TriageState:
@@ -150,7 +165,8 @@ async def act(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
             status, output = "refused", "Refused: the tool-call budget is used up. Write your conclusion."
         else:
             try:
-                g.require_approval(call.name, ctx.approved_tools)
+                # Nothing is approved while investigating, whatever happens later.
+                g.require_approval(call.name, frozenset())
                 args = g.validate_tool_args(call.name, call.args)
             except real_guardrails.GuardrailViolation as exc:
                 status, output = "refused", f"Refused by guardrail: {exc}"
@@ -214,7 +230,58 @@ async def report(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
     # report cites IDs that no tool returned.
     if state.get("stop_reason") or not tool_outputs or ungrounded:
         parsed = parsed.model_copy(update={"needs_human": True})
-    return {"report": parsed, "report_valid": valid, "usage": usage, "ungrounded_ids": ungrounded}
+    writes = proposed_writes(parsed, ungrounded) if ctx.connect_writer else []
+    return {"report": parsed, "report_valid": valid, "usage": usage, "ungrounded_ids": ungrounded,
+            "proposed_writes": writes}
+
+
+async def approval(state: TriageState) -> dict:
+    """Stop and ask. ``interrupt`` saves the state and ends the run here.
+
+    The caller shows the payload to a person and resumes the graph with
+    ``Command(resume=...)``. LangGraph then runs this node again from its first
+    line, and this time ``interrupt`` returns the answer: so nothing with a
+    side effect may come before it.
+    """
+    answer = interrupt({"actions": [a.model_dump() for a in state["proposed_writes"]]})
+    try:
+        decision = ApprovalDecision.model_validate(answer)
+    except ValidationError:
+        decision = ApprovalDecision(approved=[], approved_by="")  # not a clear yes: a no
+    known = range(len(state["proposed_writes"]))
+    # No name, no approval: every write is recorded against a person.
+    approved = [i for i in decision.approved if i in known] if decision.approved_by.strip() else []
+    return {"approval": ApprovalDecision(approved=approved, approved_by=decision.approved_by.strip())}
+
+
+async def execute(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
+    """Run the approved actions, in order, each through the same guardrails as any other call."""
+    ctx = runtime.context
+    g = ctx.guardrails
+    decision = state.get("approval")
+    proposed = state["proposed_writes"]
+    # Routing only leads here after a yes. If that ever broke, there would be no
+    # decision, so no approved tools, and require_approval would refuse them all.
+    chosen = [proposed[i] for i in decision.approved] if decision else proposed
+    approved_tools = frozenset(a.tool for a in chosen) if decision else frozenset()
+    log: list[ToolLogEntry] = []
+
+    async with ctx.connect_writer() as writer:
+        for n, action in enumerate(chosen):
+            args = action.args | {"approved_by": decision.approved_by if decision else ""}
+            status: Literal["ok", "tool_error", "refused"]
+            started = time.perf_counter()
+            try:
+                g.require_approval(action.tool, approved_tools)
+                result = await writer.call(action.tool, g.validate_tool_args(action.tool, args))
+                status, output = ("tool_error" if result.is_error else "ok"), result.text
+            except real_guardrails.GuardrailViolation as exc:
+                status, output = "refused", f"Refused by guardrail: {exc}"
+            log.append(ToolLogEntry(call_id=f"write-{n}", name=action.tool, args=args, status=status,
+                                    output=output, latency_ms=(time.perf_counter() - started) * 1000))
+            if status != "ok":
+                break  # e.g. don't acknowledge alarms for a ticket that was not created
+    return {"write_log": log}
 
 
 def _short_errors(exc: ValidationError) -> str:
@@ -232,23 +299,50 @@ def route_after_model(state: TriageState) -> Literal["act", "report"]:
     return "act" if last.role == "assistant" and last.tool_calls else "report"
 
 
-def build_graph():
+def route_after_report(state: TriageState) -> Literal["approval", "__end__"]:
+    return "approval" if state.get("proposed_writes") else END
+
+
+def route_after_approval(state: TriageState) -> Literal["execute", "__end__"]:
+    return "execute" if state["approval"].approved else END
+
+
+def make_checkpointer() -> InMemorySaver:
+    """Where a paused run waits for its answer. In memory: it lives as long as the process.
+
+    LangGraph serialises the state and, when loading it back, only rebuilds
+    classes it was told to trust, so we list the ones our state contains (not those nested inside them).
+    """
+    ours = [Message, Usage, ToolLogEntry, TriageReport, WriteAction, ApprovalDecision]
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=ours))
+
+
+def build_graph(checkpointer: InMemorySaver | None = None):
+    """The compiled graph. Pausing for approval needs a checkpointer; a read-only run does not."""
     graph = StateGraph(TriageState, context_schema=AgentContext)
     graph.add_node("plan", plan)
     graph.add_node("act", act)
     graph.add_node("reflect", reflect)
     graph.add_node("report", report)
+    graph.add_node("approval", approval)
+    graph.add_node("execute", execute)
 
     graph.add_edge(START, "plan")
     graph.add_conditional_edges("plan", route_after_model, ["act", "report"])
     graph.add_edge("act", "reflect")
     graph.add_conditional_edges("reflect", route_after_model, ["act", "report"])
-    graph.add_edge("report", END)
-    return graph.compile()
+    graph.add_conditional_edges("report", route_after_report, ["approval", END])
+    graph.add_conditional_edges("approval", route_after_approval, ["execute", END])
+    graph.add_edge("execute", END)
+    return graph.compile(checkpointer=checkpointer)
 
 
 async def run_triage(ctx: AgentContext, question: str = prompts.DEFAULT_QUESTION) -> TriageState:
-    """Run one triage to the end and return the final state."""
+    """Run one read-only triage to the end and return the final state.
+
+    For runs that may write, drive ``build_graph(make_checkpointer())`` and
+    answer its interrupt, as ``cli.run`` does.
+    """
     return await build_graph().ainvoke(initial_state(question), context=ctx)
 
 
