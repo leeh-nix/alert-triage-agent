@@ -21,9 +21,9 @@ there is more to ask for.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Severity = Literal["critical", "major", "minor", "warning", "cleared"]
 ActiveSeverity = Literal["critical", "major", "minor", "warning"]
@@ -288,3 +288,39 @@ class RunbookResults(BaseModel):
     query: str
     results: list[RunbookChunk]
     note: str | None = None
+
+
+# --- Write tools (approval required) -------------------------------------------------------
+
+# Required and non-blank: a write with no named approver does not validate. The
+# approval step fills it in; the model never sees these tools or this field.
+Approver = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class CreateIncidentTicketInput(ToolInput):
+    title: str = Field(min_length=1, max_length=200)
+    root_cause_entity: str = Field(description="ID of the element, port, link or service at fault.")
+    summary: str = Field(min_length=1, max_length=4000)
+    evidence_alarm_ids: list[str] = Field(max_length=200, description="Alarms the ticket rests on.")
+    approved_by: Approver = Field(description="The person who approved this write.")
+
+
+class Ticket(BaseModel):
+    ticket_id: str
+    created_at: str
+    title: str
+    root_cause_entity: str
+    status: str
+    evidence_alarm_ids: list[str]
+    approved_by: str
+
+
+class AcknowledgeAlarmsInput(ToolInput):
+    alarm_ids: list[str] = Field(min_length=1, max_length=200)
+    approved_by: Approver = Field(description="The person who approved this write.")
+
+
+class AcknowledgeResult(BaseModel):
+    acknowledged: list[str] = Field(description="Alarms acknowledged by this call.")
+    already_acknowledged: list[str] = Field(description="Alarms someone had acknowledged before; left as they were.")
+    approved_by: str

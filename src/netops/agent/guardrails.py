@@ -24,7 +24,7 @@ from typing import Any
 from netops.agent.answer import TriageReport
 
 WRITE_TOOLS: frozenset[str] = frozenset({"create_incident_ticket", "acknowledge_alarms"})
-"""Tools that change the NMS. None is registered yet (Day 4), but the gate exists from day one."""
+"""Tools that change the NMS. A test checks this matches ``tools/registry.WRITE_TOOLS``."""
 
 
 class GuardrailViolation(Exception):

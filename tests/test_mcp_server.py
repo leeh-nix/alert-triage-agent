@@ -10,9 +10,10 @@ import sys
 import anyio
 import pytest
 
-from mcp import Client, StdioServerParameters
+from mcp import Client, MCPError, StdioServerParameters
+from netops.agent import guardrails
 from netops.mcp_server import build_server
-from netops.tools.registry import READ_TOOLS, TOOLS_BY_NAME
+from netops.tools.registry import READ_TOOLS, TOOLS_BY_NAME, WRITE_TOOLS
 
 # One valid call per tool, against the tiny network in conftest.py.
 SAMPLE_CALLS = {
@@ -32,8 +33,42 @@ def run(coro_fn, *args):
     return anyio.run(coro_fn, *args)
 
 
-def test_every_registered_tool_has_a_sample_call():
-    assert set(SAMPLE_CALLS) == set(TOOLS_BY_NAME)
+def test_every_read_tool_has_a_sample_call():
+    assert set(SAMPLE_CALLS) == {spec.name for spec in READ_TOOLS}
+
+
+def test_write_tools_are_registered_and_match_the_guardrail_list():
+    """The approval gate checks WRITE_TOOLS by name; a write tool missing there would slip past it."""
+    assert {spec.name for spec in WRITE_TOOLS} == guardrails.WRITE_TOOLS
+    assert set(TOOLS_BY_NAME) == set(SAMPLE_CALLS) | guardrails.WRITE_TOOLS
+
+
+def test_the_default_server_has_no_write_tools(tiny_db):
+    """Not hidden, not refused: absent. Calling one is an error and changes nothing."""
+    before = tiny_db.read_bytes()
+
+    async def go():
+        async with Client(build_server(tiny_db)) as client:
+            return await client.call_tool("acknowledge_alarms", {"alarm_ids": ["ALM3"], "approved_by": "x"})
+
+    try:
+        assert run(go).is_error
+    except MCPError:
+        pass  # the SDK may answer an unknown tool with a protocol error instead
+    assert tiny_db.read_bytes() == before
+
+
+def test_the_write_server_has_only_write_tools_marked_as_not_read_only(tiny_db):
+    async def go():
+        async with Client(build_server(tiny_db, writes=True)) as client:
+            tools = (await client.list_tools()).tools
+            result = await client.call_tool("acknowledge_alarms", {"alarm_ids": ["ALM3"], "approved_by": "dana"})
+            return tools, result
+
+    tools, result = run(go)
+    assert {t.name for t in tools} == guardrails.WRITE_TOOLS
+    assert all(t.annotations.read_only_hint is False for t in tools)
+    assert result.structured_content["acknowledged"] == ["ALM3"]
 
 
 def test_lists_every_tool_as_read_only(tiny_db):
