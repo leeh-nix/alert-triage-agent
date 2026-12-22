@@ -81,16 +81,16 @@ Section numbers (§) refer to `docs/PLAN.md`.
 ## 2026-12-21 — Project renamed to Network Alert Triage Agent
 **Decision:** the project is now "Network Alert Triage Agent" (distribution name `network-alert-triage-agent`). The Python import package stays `netops` and the CLI stays `netops-sim`.
 **Alternatives:** renaming the import package too.
-**Why:** the new name is not tied to one company or team. `netops` is a generic word for network operations, so the import name can stay, which avoids churn in every import and test.
+**Why:** the new name says what the project does. `netops` is a generic word for network operations, so the import name can stay, which avoids churn in every import and test.
 
 ## 2026-12-21 — Who writes what
 **Decision:** I write the fault cascades, rule baseline, evaluation metrics and guardrails. Claude Code writes the scaffolding, explains key lines, summarises each session, and commits in small steps. For my parts, Claude Code may write stubs, signatures and contract tests but not the implementation.
-**Why:** these four parts are the core of the project and the ones interviewers will probe; I need to have written them, not just read them. The README says so openly.
+**Why:** these four parts are the core of the project; I want to have written them, not just read them. The README says so openly.
 
 ## 2026-12-21 — Keep the Day 1 fault cascades written by Claude Code
 **Decision:** `sim/faults.py` (fibre cut, node power failure) stays as Claude Code wrote it on Day 1. I review it line by line and own it; the README says so. Fault types added on Day 4 are mine.
 **Alternatives:** stub it and rewrite it myself against the existing tests; stub it and keep Claude's version on a side branch.
-**Why:** saves a day before the MVP deadline, the code is covered by 42 tests, and the shared `_consequences`/`_raise` structure gives me a pattern to follow for the remaining fault types. Being honest about it in the README matters more than having typed it.
+**Why:** saves a day on the way to the MVP, the code is covered by 42 tests, and the shared `_consequences`/`_raise` structure gives me a pattern to follow for the remaining fault types. Being honest about it in the README matters more than having typed it.
 
 ## 2026-12-21 — Use the MCP Python SDK 2.x (`MCPServer`), pinned `<3`
 **Decision:** write the server against `mcp` 2.3 (`mcp.server.mcpserver.MCPServer`), pinned `mcp>=2.3,<3`.

@@ -3,7 +3,7 @@
 
 Read this file first, then `docs/PLAN.md`, which is the source of truth for scope and design (section numbers below refer to it).
 
-- **I need to explain every part of this project in an interview.** Explain design choices as we go, keep code readable over clever, and log every significant decision in `DECISIONS.md` (one entry: date, decision, alternatives, why).
+- **I want to understand every part of this project.** Explain design choices as we go, keep code readable over clever, and log every significant decision in `DECISIONS.md` (one entry: date, decision, alternatives, why).
 - Work in small steps that each end with passing tests. Run `pytest` before saying a step is done.
 - Ask me before adding a dependency not listed in §4 of `docs/PLAN.md`.
 - Library APIs (LangGraph, the MCP Python SDK, langchain-mcp-adapters, google-genai) change often. Check the installed version's docs or source before writing code against them; don't rely on memory.

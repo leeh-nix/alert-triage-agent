@@ -2,7 +2,7 @@
 
 An LLM agent that triages network faults on a simulated network management system (NMS): it reads alarms, topology, inventory and performance counters through tools, finds the root cause of a fault, lists impacted services, and proposes actions that a human must approve.
 
-Built as a portfolio project for AI/SWE roles that work on network operations and alerting; it is not tied to any one company. It must show: agentic workflows with tool calling, MCP, RAG, guardrails, evaluation with honest baselines, and clean, tested Python.
+The project covers: agentic workflows with tool calling, MCP, RAG, guardrails, evaluation with honest baselines, and clean, tested Python.
 
 ---
 
@@ -10,7 +10,7 @@ Built as a portfolio project for AI/SWE roles that work on network operations an
 
 Read this file first. It is the source of truth for scope and design.
 
-- **I need to explain every part of this project in an interview.** Explain design choices as we go, keep code readable over clever, and log every significant decision in `DECISIONS.md` (one entry: date, decision, alternatives, why).
+- **I want to understand every part of this project.** Explain design choices as we go, keep code readable over clever, and log every significant decision in `DECISIONS.md` (one entry: date, decision, alternatives, why).
 - Work in small steps that each end with passing tests. Run `pytest` before saying a step is done.
 - Ask me before adding a dependency not listed in §4.
 - Library APIs (LangGraph, the MCP Python SDK, langchain-mcp-adapters, google-genai) change often. Check the installed version's docs or source before writing code against them; don't rely on memory.
@@ -140,16 +140,16 @@ netops-agent/
 
 | Area | Choice | Why |
 |---|---|---|
-| Language | Python 3.11+ | Matches the role |
-| Agent | LangGraph | Named in many JDs; explicit state machine is easy to explain and test |
-| Tools protocol | MCP Python SDK (`mcp`), consumed via `langchain-mcp-adapters` | MCP is explicitly asked for in several JDs |
+| Language | Python 3.11+ | Mature LLM, MCP and data libraries; modern type hints |
+| Agent | LangGraph | Explicit state machine is easy to explain and test |
+| Tools protocol | MCP Python SDK (`mcp`), consumed via `langchain-mcp-adapters` | Open standard; keeps the tools separate from the agent, so any MCP client can use them |
 | LLM | Gemini API via `google-genai` (default); Ollama optional | Already familiar; free tier; provider wrapper keeps it swappable |
 | Data | SQLite | Zero setup, easy to inspect |
 | Vector store | Qdrant (Docker) + Sentence Transformers | Same stack as CGSTATEBot; reuse what I know |
-| API | FastAPI + SSE | Streaming responses are a common JD requirement |
+| API | FastAPI + SSE | Streams each agent step to the caller as it happens |
 | Validation | Pydantic v2 | Tool schemas and final answer schema |
 | Tests | pytest | |
-| Packaging | Docker Compose | One-command run for reviewers |
+| Packaging | Docker Compose | One-command run |
 
 ---
 
@@ -300,7 +300,7 @@ class TriageReport(BaseModel):
 
 ---
 
-## 10. Evaluation (the most important part for interviews)
+## 10. Evaluation (the most important part)
 
 `run_eval.py` runs every scenario through each system and writes `results/summary.csv` and a markdown table for the README.
 
@@ -317,7 +317,7 @@ class TriageReport(BaseModel):
 - Mean tool calls, latency, tokens and estimated cost per scenario
 - Breakdown by difficulty and fault type
 
-Run with fixed seeds; report each number with how many scenarios it covers. Expect the rule baseline to win on easy fibre cuts and the agent to win on alarm-free faults (congestion, misconfiguration) and multi-fault cases. Report it honestly either way; where the agent loses is a good interview topic.
+Run with fixed seeds; report each number with how many scenarios it covers. Expect the rule baseline to win on easy fibre cuts and the agent to win on alarm-free faults (congestion, misconfiguration) and multi-fault cases. Report it honestly either way; where the agent loses is worth analysing.
 
 ---
 
@@ -331,14 +331,14 @@ Run with fixed seeds; report each number with how many scenarios it covers. Expe
 
 ## 12. Work plan
 
-Assumes about 2–3 hours on weekdays and more at weekends. MVP by **day 4** so the resume can go out; evaluation numbers by **day 7**.
+Assumes about 2–3 hours on weekdays and more at weekends. MVP by **day 4**; evaluation numbers by **day 7**.
 
 | Day | Goal | Done when |
 |---|---|---|
 | 1 | Repo, `CLAUDE.md`, `DECISIONS.md`, schema, topology generator, two fault types (fibre cut, node power failure) with ground truth | `pytest` passes; can generate and inspect a scenario in SQLite |
 | 2 | All read tools with Pydantic schemas + tests; MCP server exposing them | MCP inspector (or a test client) lists and calls every tool |
 | 3 | LangGraph agent: plan → act → reflect → report; Gemini wrapper; CLI | Agent correctly triages the two fault types on 5 scenarios |
-| 4 | Remaining fault types + noise; runbook RAG; write tools + approval gate | **MVP:** end-to-end CLI demo with approval prompt; README v1 with architecture → **update resume and send** |
+| 4 | Remaining fault types + noise; runbook RAG; write tools + approval gate | **MVP:** end-to-end CLI demo with approval prompt; README v1 with architecture |
 | 5 | Scenario generator (50+, all difficulties, adversarial set); baselines | `run_eval.py` runs all three systems |
 | 6 | Metrics, groundedness check, results table; fix what the eval exposes | Results table in README |
 | 7 | FastAPI + SSE, structured logs, Docker Compose, final README (results, limitations, what I'd do next) | `docker compose up` works from a clean clone |
@@ -358,29 +358,3 @@ Assumes about 2–3 hours on weekdays and more at weekends. MVP by **day 4** so 
 - Clear note that all network data and runbooks are synthetic
 - "Why I'm building this" (§1a)
 - Development note: built with Claude Code as an assistant for scaffolding, explanations and reviews; the core logic (fault cascades, rule baseline, metrics, guardrails) written by me
-
----
-
-## 14. Resume entry
-
-Only claim what works at the moment you send it.
-
-**At MVP (day 4)**
-> **NetOps Agent** (in progress) | Python, LangGraph, MCP, FastAPI, SQLite, Qdrant | 12/2026 – Present | GitHub
-> • Building an LLM agent for network fault triage on a simulated NMS (N elements, alarm cascades modelled on ITU-T X.733): MCP tools for alarms, topology, inventory, KPIs and runbook retrieval, with human approval required for write actions.
-
-**After evaluation (day 7)**
-> • Built an evaluation harness of N injected-fault scenarios with ground-truth root causes: the agent identifies the root cause in X% of cases vs Y% for a topology-aware rule baseline, with 0 unapproved write actions across Z prompt-injection scenarios.
-
----
-
-## 15. Interview questions to be ready for
-
-- Why an agent instead of the rule-based correlator? Where does the rule baseline win?
-- How do you stop the agent from acting on injected text in alarm descriptions?
-- What happens when the step budget runs out?
-- Why MCP instead of plain function calling?
-- How would this scale to thousands of alarms per minute? (pre-filtering, rule-based clustering first, agent on clusters)
-- How would you evaluate it on real data without ground truth? (historical incident tickets as labels, operator feedback)
-- **Why did you build this?** Detection produces alerts and triage is the next problem; connect it to CGSTATEBot's routing and the RTI tool's approval step, and say plainly you wanted to learn to build and evaluate agents.
-- **Did you use AI?** Yes, openly: Claude Code wrote scaffolding and explained it; you wrote the rule baseline, metrics, guardrails and the later fault cascades; the first two cascades were Claude-written before the split, and you reviewed and own them. Walk through each. Point to the README note, `DECISIONS.md` and the small-step commit history.
