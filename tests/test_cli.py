@@ -70,3 +70,10 @@ def test_unimplemented_guardrails_are_detected():
     """Today all four are stubs; this list shrinks as you implement them."""
     missing = cli.unimplemented_guardrails()
     assert set(missing) <= {"budget_exhausted", "validate_tool_args", "require_approval", "find_ungrounded_ids"}
+
+
+def test_the_plan_nudge_is_printed():
+    from netops.agent.prompts import PLAN_NUDGE
+    out = io.StringIO()
+    cli.print_update("plan", {"messages": [Message(role="user", text=PLAN_NUDGE)]}, out)
+    assert "asking again" in out.getvalue()

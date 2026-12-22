@@ -33,7 +33,7 @@ from netops.agent.graph import (DEFAULT_MAX_TOOL_CALLS, DEFAULT_TIMEOUT_S, Agent
                                 build_graph, initial_state)
 from netops.agent.llm import ChatModel, GeminiChat
 from netops.agent.nms_client import connect_nms
-from netops.agent.prompts import DEFAULT_QUESTION
+from netops.agent.prompts import DEFAULT_QUESTION, PLAN_NUDGE
 from netops.sim.scenarios import DEFAULT_OUT_DIR
 
 
@@ -85,6 +85,8 @@ def _short(text: str, width: int = 160) -> str:
 def print_update(node: str, update: dict, out=sys.stdout) -> None:
     """Print what one node just did."""
     for m in update.get("messages", []):
+        if m.role == "user" and m.text == PLAN_NUDGE:
+            out.write(f"[{node}] no tool call in the plan: asking again, tool call required\n")
         if m.role == "assistant":
             if m.text and node != "report":
                 out.write(f"\n[{node}] {textwrap.indent(m.text.strip(), '  ').strip()}\n")
