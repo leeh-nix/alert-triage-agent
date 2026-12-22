@@ -1,0 +1,54 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "network_element",
+      "entity_id": "AGG202",
+      "fault_type": "node_power_failure",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013",
+    "ALM000014",
+    "ALM000015",
+    "ALM000016",
+    "ALM000017"
+  ],
+  "impacted_services": [
+    "SVC001",
+    "SVC005",
+    "SVC007",
+    "SVC009",
+    "SVC013",
+    "SVC018",
+    "SVC020",
+    "SVC026"
+  ],
+  "evidence": [
+    "ALM000001 indicates dying gasp power failure on AGG202.",
+    "ALM000002 and ALM000003 indicate loss of signal on ports connected to AGG202.",
+    "Unreachable alarms (ALM000007, ALM000008, ALM000014, ALM000015, ALM000016, ALM000017) and service down alarms (ALM000004-ALM000006, ALM000009-ALM000013) are symptoms of AGG202 losing power.",
+    "find_services_on for AGG202 lists SVC001, SVC005, SVC007, SVC009, SVC013, SVC018, SVC020, and SVC026 as running through AGG202."
+  ],
+  "runbook_steps": [
+    "Dispatch on-site power crew to SITE-029 to inspect AGG202 power feeds."
+  ],
+  "proposed_actions": [
+    "Check site power infrastructure and circuit breakers for AGG202 at SITE-029."
+  ],
+  "needs_human": false
+}

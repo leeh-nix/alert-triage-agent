@@ -21,74 +21,48 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from pydantic_core import ValidationError
+
 from netops.agent.answer import TriageReport
+from netops.tools.registry import TOOLS_BY_NAME
 
 WRITE_TOOLS: frozenset[str] = frozenset({"create_incident_ticket", "acknowledge_alarms"})
-"""Tools that change the NMS. A test checks this matches ``tools/registry.WRITE_TOOLS``."""
+"""Tools that change the NMS. None is registered yet, but the gate exists from day one."""
 
 
 class GuardrailViolation(Exception):
     """A tool call that must not run. The message is shown to the model."""
 
+def budget_exhausted(tool_calls_made, elapsed_s, *, max_tool_calls, timeout_s):
+    if tool_calls_made >= max_tool_calls:
+        return f"step budget: {tool_calls_made} of {max_tool_calls} tool calls used"
+    if elapsed_s >= timeout_s:
+        return f"time budget: {elapsed_s:.0f} s of {timeout_s:.0f} s used"
+    return None
 
-def budget_exhausted(tool_calls_made: int, elapsed_s: float, *,
-                     max_tool_calls: int, timeout_s: float) -> str | None:
-    """Has the run used up its step or time budget?
+def validate_tool_args(tool_name, args):
+    spec = TOOLS_BY_NAME.get(tool_name)
+    if spec is None:
+        raise GuardrailViolation(
+            f"unknown tool {tool_name!r}; available tools: {', '.join(sorted(TOOLS_BY_NAME))}")
+    try:
+        params = spec.input_model.model_validate(args)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in exc.errors())
+        raise GuardrailViolation(f"invalid arguments for {tool_name}: {problems}") from exc
+    return params.model_dump(mode="json", exclude_none=True)
 
-    Returns ``None`` while the run may continue, otherwise a short reason for
-    the report and the logs, e.g. ``"step budget: 12 of 12 tool calls used"``.
+def require_approval(tool_name, approved_tools):
+    if tool_name in WRITE_TOOLS and tool_name not in set(approved_tools):
+        raise GuardrailViolation(f"{tool_name} changes the NMS and needs human approval")
 
-    Contract:
-    * at ``tool_calls_made >= max_tool_calls``: exhausted;
-    * at ``elapsed_s >= timeout_s``: exhausted;
-    * otherwise ``None``.
-    """
-    raise NotImplementedError("guardrails.budget_exhausted: yours to write")
-
-
-def validate_tool_args(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Check a read tool call against its Pydantic input model before it runs.
-
-    Needed because the MCP SDK silently drops unknown arguments (see
-    ``test_unknown_arguments_are_dropped_by_the_sdk``): without this, a
-    misspelt ``severity`` instead of ``severity_min`` would quietly return
-    every alarm.
-
-    Contract:
-    * look the tool up in ``netops.tools.registry.TOOLS_BY_NAME``; an unknown
-      name raises ``GuardrailViolation`` naming the tool;
-    * validate ``args`` with the tool's ``input_model`` (which forbids extra
-      fields); a ``pydantic.ValidationError`` becomes a ``GuardrailViolation``
-      whose message says what was wrong, so the model can fix its call;
-    * return the arguments to send over MCP: the validated model dumped in
-      JSON mode (so datetimes become strings), without ``None`` values.
-    """
-    raise NotImplementedError("guardrails.validate_tool_args: yours to write")
-
-
-def require_approval(tool_name: str, approved_tools: Iterable[str]) -> None:
-    """Block write tools unless a human approved them for this run.
-
-    Contract:
-    * a tool in ``WRITE_TOOLS`` that is not in ``approved_tools`` raises
-      ``GuardrailViolation``;
-    * a tool in ``WRITE_TOOLS`` that is in ``approved_tools`` passes;
-    * any other tool passes (read tools need no approval).
-    """
-    raise NotImplementedError("guardrails.require_approval: yours to write")
-
-
-def find_ungrounded_ids(report: TriageReport, tool_outputs: Iterable[str]) -> list[str]:
-    """IDs in the report that no tool output of this run contains.
-
-    ``tool_outputs`` are the raw JSON texts the tools returned. An ID is
-    grounded if it appears as a substring of at least one output.
-
-    Contract:
-    * IDs checked: every ``root_causes[].entity_id``, ``root_alarm_ids``,
-      ``symptom_alarm_ids`` and ``impacted_services``;
-    * returns the ungrounded ones, without duplicates, in the order they first
-      appear in that list of fields;
-    * an empty list means the report is grounded.
-    """
-    raise NotImplementedError("guardrails.find_ungrounded_ids: yours to write")
+def find_ungrounded_ids(report, tool_outputs):
+    outputs = list(tool_outputs)
+    ids = [rc.entity_id for rc in report.root_causes]
+    ids += report.root_alarm_ids + report.symptom_alarm_ids + report.impacted_services
+    ungrounded = []
+    for entity_id in ids:
+        if entity_id not in ungrounded and not any(entity_id in out for out in outputs):
+            ungrounded.append(entity_id)
+    return ungrounded

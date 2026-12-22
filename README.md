@@ -97,7 +97,7 @@ netops-triage --scenario s0011-fibre_cut --show-truth
 
 `--read-only` stops after the report. Without a terminal to ask at, nothing is approved.
 
-`--show-truth` prints the ground truth after the run, for comparison; the agent never sees it. The agent refuses to start until `agent/guardrails.py` is implemented.
+`--show-truth` prints the ground truth after the run, for comparison; the agent never sees it.
 
 ## Limitations
 

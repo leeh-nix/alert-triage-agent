@@ -1,0 +1,52 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L010",
+      "fault_type": "fibre_cut",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001",
+    "ALM000002"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013"
+  ],
+  "impacted_services": [
+    "SVC004",
+    "SVC005",
+    "SVC014",
+    "SVC016",
+    "SVC021",
+    "SVC025",
+    "SVC027",
+    "SVC028",
+    "SVC035",
+    "SVC038",
+    "SVC039"
+  ],
+  "evidence": [
+    "ALM000001 and ALM000002 indicate loss of signal on link L010 between CR02-P03 and AGG105-P02.",
+    "Link L010 details confirm that both ends are down (status down, medium fibre).",
+    "Find services on link L010 lists 11 impacted services which match the service unavailable alarms (ALM000003 through ALM000013)."
+  ],
+  "runbook_steps": [
+    "Verify fiber path status and dispatch field crew for fiber splicing/restoration on link L010."
+  ],
+  "proposed_actions": [
+    "Dispatch fiber maintenance team to inspect and repair link L010 between CR02 and AGG105."
+  ],
+  "needs_human": false
+}

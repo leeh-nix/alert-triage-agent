@@ -1,0 +1,53 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "network_element",
+      "entity_id": "AGG202",
+      "fault_type": "node_power_failure",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013",
+    "ALM000014",
+    "ALM000015",
+    "ALM000016",
+    "ALM000017"
+  ],
+  "impacted_services": [
+    "SVC001",
+    "SVC005",
+    "SVC007",
+    "SVC009",
+    "SVC013",
+    "SVC018",
+    "SVC020",
+    "SVC026"
+  ],
+  "evidence": [
+    "ALM000001 indicates dying gasp power failure on AGG202 at 2026-01-15T08:48:00Z.",
+    "AGG202 status is down and all associated ports/links are down.",
+    "All subsequent LOS, NE unreachable, and service unavailable alarms are cascading symptoms of AGG202 losing power."
+  ],
+  "runbook_steps": [
+    "Verify power feed and circuit breaker status at SITE-029 for AGG202."
+  ],
+  "proposed_actions": [
+    "Dispatch field technician to SITE-029 to inspect power supply and breakers for AGG202."
+  ],
+  "needs_human": false
+}
