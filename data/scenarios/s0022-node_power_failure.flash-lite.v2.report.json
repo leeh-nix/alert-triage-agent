@@ -1,0 +1,56 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "network_element",
+      "entity_id": "AGG201",
+      "fault_type": "node_power_failure",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013",
+    "ALM000014",
+    "ALM000015",
+    "ALM000016",
+    "ALM000017",
+    "ALM000018",
+    "ALM000019"
+  ],
+  "impacted_services": [
+    "SVC002",
+    "SVC003",
+    "SVC008",
+    "SVC010",
+    "SVC012",
+    "SVC014",
+    "SVC016",
+    "SVC018",
+    "SVC024"
+  ],
+  "evidence": [
+    "Alarm ALM000001 on AGG201 reports a dying gasp and power problem at 2026-01-15T08:23:00Z, which is the earliest alarm in the cascade.",
+    "Alarms ALM000002 through ALM000019 are subsequent loss of signal, management unreachability, and service unavailable alarms triggered by the failure of AGG201.",
+    "find_services_on for AGG201 returned SVC002, SVC003, SVC008, SVC010, SVC012, SVC014, SVC016, SVC018, and SVC024 as dependent services."
+  ],
+  "runbook_steps": [
+    "Dispatch field technician to inspect power supply and breakers at SITE-018 for AGG201."
+  ],
+  "proposed_actions": [
+    "Verify mains power and backup battery status at SITE-018."
+  ],
+  "needs_human": false
+}

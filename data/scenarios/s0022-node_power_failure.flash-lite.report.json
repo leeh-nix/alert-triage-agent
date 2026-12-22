@@ -1,0 +1,56 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "network_element",
+      "entity_id": "AGG201",
+      "fault_type": "node_power_failure",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013",
+    "ALM000014",
+    "ALM000015",
+    "ALM000016",
+    "ALM000017",
+    "ALM000018",
+    "ALM000019"
+  ],
+  "impacted_services": [
+    "SVC002",
+    "SVC003",
+    "SVC008",
+    "SVC010",
+    "SVC012",
+    "SVC014",
+    "SVC016",
+    "SVC018",
+    "SVC024"
+  ],
+  "evidence": [
+    "ALM000001 reports dying gasp power problem on AGG201 at 2026-01-15T08:23:00Z.",
+    "AGG201 network element status is down and all ports are down.",
+    "All other alarms are downstream loss of signal, management unreachability, and service unavailability caused by AGG201 failure."
+  ],
+  "runbook_steps": [
+    "Verify power feed and circuit breaker status at site SITE-018 for AGG201."
+  ],
+  "proposed_actions": [
+    "Dispatch field technician to SITE-018 to check power supply and AC/DC power input to AGG201."
+  ],
+  "needs_human": false
+}

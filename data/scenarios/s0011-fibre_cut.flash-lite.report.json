@@ -1,0 +1,10 @@
+{
+  "root_causes": [],
+  "root_alarm_ids": [],
+  "symptom_alarm_ids": [],
+  "impacted_services": [],
+  "evidence": [],
+  "runbook_steps": [],
+  "proposed_actions": [],
+  "needs_human": true
+}

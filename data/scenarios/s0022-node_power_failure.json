@@ -1,0 +1,50 @@
+{
+  "scenario_id": "s0022-node_power_failure",
+  "seed": 22,
+  "difficulty": "easy",
+  "root_causes": [
+    {
+      "entity_type": "network_element",
+      "entity_id": "AGG201",
+      "fault_type": "node_power_failure"
+    }
+  ],
+  "impacted_services": [
+    "SVC002",
+    "SVC003",
+    "SVC008",
+    "SVC010",
+    "SVC012",
+    "SVC014",
+    "SVC016",
+    "SVC018",
+    "SVC024"
+  ],
+  "injected": false,
+  "root_alarm_ids": [
+    "ALM000001"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000002",
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013",
+    "ALM000014",
+    "ALM000015",
+    "ALM000016",
+    "ALM000017",
+    "ALM000018",
+    "ALM000019"
+  ],
+  "fault_start": "2026-01-15T08:23:00Z",
+  "window_start": "2026-01-15T06:23:00Z",
+  "window_end": "2026-01-15T08:53:00Z"
+}
