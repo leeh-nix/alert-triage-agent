@@ -9,6 +9,7 @@ Each scenario produces two files in the output folder:
 Usage::
 
     netops-sim --seed 7 --fault fibre_cut
+    netops-sim --seed 7 --fault fibre_cut --noise heavy
     python -m netops.sim.scenarios --seed 7 --fault node_power_failure --show-alarms
 """
 
@@ -24,14 +25,15 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from netops.db.store import init_db
-from netops.sim.faults import FAULT_TYPES, RX_FLOOR_DBM, FaultEffect, inject, pick_target
+from netops.sim.faults import (FAULT_TYPES, KPI_STEP, RX_FLOOR_DBM, FaultEffect, KpiChange,
+                               implemented_fault_types, inject, pick_target)
+from netops.sim.noise import NOISE_COUNTS, NoiseLevel, background_alarms
 from netops.sim.topology import Topology, build_topology
 
 DEFAULT_OUT_DIR = Path("data/scenarios")
 BASE_TIME = datetime(2026, 1, 15, 6, 0, tzinfo=timezone.utc)
-KPI_STEP = timedelta(minutes=5)
 KPI_HISTORY = timedelta(hours=2)    # KPIs before the fault
-AFTER_FAULT = timedelta(minutes=30)  # how long after the fault the scenario "now" is
+NO_ROOT_ALARM = ("congestion", "misconfiguration")  # hard: nothing points at the cause (PLAN §6)
 
 
 # --- Ground truth schema ------------------------------------------------------------
@@ -56,6 +58,7 @@ class ScenarioTruth(BaseModel):
     # classification and so a human can find the incident in the DB quickly.
     root_alarm_ids: list[str] = Field(default_factory=list)
     symptom_alarm_ids: list[str] = Field(default_factory=list)
+    noise_alarm_ids: list[str] = Field(default_factory=list)
     fault_start: datetime
     window_start: datetime
     window_end: datetime
@@ -72,25 +75,39 @@ def _ts(dt: datetime) -> str:
 # --- Generation ---------------------------------------------------------------------------
 
 
-def generate_scenario(
-    seed: int,
-    fault_type: str | None = None,
-    out_dir: str | Path = DEFAULT_OUT_DIR,
-) -> ScenarioTruth:
-    """Build a scenario from a seed and write its DB and ground-truth JSON."""
-    rng = random.Random(seed)
-    fault_type = fault_type or rng.choice(FAULT_TYPES)
-    if fault_type not in FAULT_TYPES:
-        raise ValueError(f"unknown fault type: {fault_type}; choose from {FAULT_TYPES}")
-
+def simulate(seed: int, fault_type: str, rng: random.Random) -> tuple[Topology, FaultEffect]:
+    """The network for a seed with one fault in it, before anything is written to disk."""
     # build_topology makes its own Random(seed), so changing the fault logic
     # later never changes which network a given seed produces.
     topo = build_topology(seed)
     fault_start = BASE_TIME + timedelta(minutes=rng.randint(0, 12 * 60))
     target = pick_target(topo, fault_type, rng)
-    effect = inject(topo, fault_type, target, fault_start, rng)
+    return topo, inject(topo, fault_type, target, fault_start, rng)
 
-    scenario_id = f"s{seed:04d}-{fault_type}"
+
+def generate_scenario(
+    seed: int,
+    fault_type: str | None = None,
+    out_dir: str | Path = DEFAULT_OUT_DIR,
+    noise: NoiseLevel = "none",
+) -> ScenarioTruth:
+    """Build a scenario from a seed and write its DB and ground-truth JSON.
+
+    Without ``fault_type``, the seed picks one of the fault types written so far.
+    """
+    rng = random.Random(seed)
+    fault_type = fault_type or rng.choice(implemented_fault_types())
+    if fault_type not in FAULT_TYPES:
+        raise ValueError(f"unknown fault type: {fault_type}; choose from {FAULT_TYPES}")
+
+    topo, effect = simulate(seed, fault_type, rng)
+
+    # Noise has its own random stream too: the same seed gives the same fault
+    # with and without it, so the two can be compared.
+    effect.alarms += background_alarms(topo, effect, noise, effect.start - KPI_HISTORY,
+                                       random.Random(f"{seed}-noise"))
+
+    scenario_id = f"s{seed:04d}-{fault_type}" + ("" if noise == "none" else f"-{noise}")
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -98,7 +115,7 @@ def generate_scenario(
     try:
         _write_topology(conn, topo, effect)
         alarm_roles = _write_alarms(conn, effect)
-        _write_kpis(conn, topo, effect, rng)
+        _write_kpis(conn, topo, effect, rng, random.Random(f"{seed}-traffic"))
         conn.commit()
     finally:
         conn.close()
@@ -106,14 +123,15 @@ def generate_scenario(
     truth = ScenarioTruth(
         scenario_id=scenario_id,
         seed=seed,
-        difficulty="easy",  # one fault, no noise; noise arrives on Day 4
+        difficulty="hard" if fault_type in NO_ROOT_ALARM else "medium" if noise == "heavy" else "easy",
         root_causes=[RootCauseTruth(**vars(effect.root_cause))],
         impacted_services=effect.impacted_services,
         root_alarm_ids=[a for a, role in alarm_roles if role == "root"],
         symptom_alarm_ids=[a for a, role in alarm_roles if role == "symptom"],
-        fault_start=fault_start,
-        window_start=fault_start - KPI_HISTORY,
-        window_end=fault_start + AFTER_FAULT,
+        noise_alarm_ids=[a for a, role in alarm_roles if role == "noise"],
+        fault_start=effect.start,
+        window_start=effect.start - KPI_HISTORY,
+        window_end=effect.end,
     )
     (out / f"{scenario_id}.json").write_text(truth.model_dump_json(indent=2) + "\n", encoding="utf-8")
     return truth
@@ -160,20 +178,26 @@ def _write_alarms(conn: sqlite3.Connection, effect: FaultEffect) -> list[tuple[s
         alarm_id = f"ALM{i:06d}"
         conn.execute(
             "INSERT INTO alarms VALUES (?,?,?,?,?,?,?,?,?)",
-            (alarm_id, a.ne_id, a.port_id, _ts(a.raised_at), None, a.severity,
+            (alarm_id, a.ne_id, a.port_id, _ts(a.raised_at), a.cleared_at and _ts(a.cleared_at), a.severity,
              a.event_type, a.probable_cause, a.description),
         )
         roles.append((alarm_id, a.role))
     return roles
 
 
-def _write_kpis(conn: sqlite3.Connection, topo: Topology, effect: FaultEffect, rng: random.Random) -> None:
+def _write_kpis(conn: sqlite3.Connection, topo: Topology, effect: FaultEffect, rng: random.Random,
+                traffic_rng: random.Random) -> None:
     """Five-minute KPI samples from two hours before the fault to the scenario end.
 
-    * Optical ports: rx and tx power. A dark port's rx drops to the floor.
+    * Optical ports: rx and tx power, bit error rate. A dark port's rx drops to the floor.
+    * Ports with a link: utilization, packet loss, latency.
     * Every element: CPU and temperature.
     * Elements that are down or unreachable produce no samples after the fault:
       the NMS cannot poll them. That gap is itself evidence.
+    * The fault's ``kpi_changes`` then bend the values they name.
+
+    ``traffic_rng`` is a second random stream for the metrics added on Day 4, so
+    adding them left the Day 1 values of every seed as they were.
     """
     optical = [p for p in topo.ports.values() if p.port_type == "optical"]
     # Stable per-port and per-element baselines, with small noise around them.
@@ -182,24 +206,52 @@ def _write_kpis(conn: sqlite3.Connection, topo: Topology, effect: FaultEffect, r
     cpu_base = {ne: rng.uniform(10.0, 45.0) for ne in topo.elements}
     temp_base = {ne: rng.uniform(32.0, 48.0) for ne in topo.elements}
 
+    # Per link, since both ends carry the same traffic.
+    util_base, latency_base = {}, {}
+    for link in topo.links.values():
+        util = traffic_rng.uniform(10.0, 60.0)
+        latency = traffic_rng.uniform(1.0, 8.0)
+        for port_id in (link.a_port, link.b_port):
+            util_base[port_id], latency_base[port_id] = util, latency
+    ber_base = {p.port_id: 10 ** traffic_rng.uniform(-13, -11) for p in optical}
+
+    changes: dict[tuple[str, str | None, str], list[KpiChange]] = {}
+    for c in effect.kpi_changes:
+        changes.setdefault((c.ne_id, c.port_id, c.metric), []).append(c)
+
     rows = []
+
+    def add(ne_id: str, port_id: str | None, metric: str, value: float, digits: int) -> None:
+        for change in changes.get((ne_id, port_id, metric), ()):
+            value = change.apply(t, value)
+        rows.append((ne_id, port_id, ts, metric, round(value, digits)))
+
     t = effect.start - KPI_HISTORY
-    end = effect.start + AFTER_FAULT
-    while t <= end:
-        after = t >= effect.start
+    while t <= effect.end:
+        after = t >= effect.outage_at
         ts = _ts(t)
         for ne in topo.elements:
             if after and ne in effect.silent_nes:
                 continue
-            rows.append((ne, None, ts, "cpu_pct", round(cpu_base[ne] + rng.gauss(0, 2), 1)))
-            rows.append((ne, None, ts, "temperature_c", round(temp_base[ne] + rng.gauss(0, 0.5), 1)))
+            add(ne, None, "cpu_pct", cpu_base[ne] + rng.gauss(0, 2), 1)
+            add(ne, None, "temperature_c", temp_base[ne] + rng.gauss(0, 0.5), 1)
         for p in optical:
             if after and p.ne_id in effect.silent_nes:
                 continue
             dark = after and p.port_id in effect.dark_ports
-            rx = RX_FLOOR_DBM if dark else round(rx_base[p.port_id] + rng.gauss(0, 0.2), 2)
-            rows.append((p.ne_id, p.port_id, ts, "rx_power_dbm", rx))
-            rows.append((p.ne_id, p.port_id, ts, "tx_power_dbm", round(tx_base[p.port_id] + rng.gauss(0, 0.1), 2)))
+            if dark:  # no light: nothing the fault does to rx matters any more
+                rows.append((p.ne_id, p.port_id, ts, "rx_power_dbm", RX_FLOOR_DBM))
+            else:
+                add(p.ne_id, p.port_id, "rx_power_dbm", rx_base[p.port_id] + rng.gauss(0, 0.2), 2)
+                add(p.ne_id, p.port_id, "ber", ber_base[p.port_id] * traffic_rng.uniform(0.8, 1.25), 15)
+            add(p.ne_id, p.port_id, "tx_power_dbm", tx_base[p.port_id] + rng.gauss(0, 0.1), 2)
+        for port_id, util in util_base.items():
+            ne = topo.ports[port_id].ne_id
+            if after and (ne in effect.silent_nes or port_id in effect.dark_ports):
+                continue  # no traffic on a dead port, so nothing to measure
+            add(ne, port_id, "utilization_pct", max(0.0, util + traffic_rng.gauss(0, 2)), 1)
+            add(ne, port_id, "packet_loss_pct", traffic_rng.uniform(0.0, 0.05), 3)
+            add(ne, port_id, "latency_ms", latency_base[port_id] * traffic_rng.uniform(0.95, 1.05), 2)
         t += KPI_STEP
     conn.executemany("INSERT INTO kpis VALUES (?,?,?,?,?)", rows)
 
@@ -211,11 +263,16 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Generate a synthetic NMS fault scenario.")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--fault", choices=FAULT_TYPES, help="default: chosen from the seed")
+    parser.add_argument("--noise", choices=tuple(NOISE_COUNTS), default="none",
+                        help="unrelated background alarms (default: none)")
     parser.add_argument("--out", default=str(DEFAULT_OUT_DIR))
     parser.add_argument("--show-alarms", action="store_true", help="print the alarm table")
     args = parser.parse_args(argv)
 
-    truth = generate_scenario(args.seed, args.fault, args.out)
+    try:
+        truth = generate_scenario(args.seed, args.fault, args.out, args.noise)
+    except NotImplementedError as exc:
+        parser.error(f"this fault type is not written yet ({exc})")
     db_path = Path(args.out) / f"{truth.scenario_id}.db"
     conn = sqlite3.connect(db_path)
     counts = {
