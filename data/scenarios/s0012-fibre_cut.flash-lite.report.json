@@ -1,0 +1,36 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L102",
+      "fault_type": "fibre_cut",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "A001",
+    "A002"
+  ],
+  "symptom_alarm_ids": [
+    "A003",
+    "A004",
+    "A005"
+  ],
+  "impacted_services": [
+    "SRV-901",
+    "SRV-902"
+  ],
+  "evidence": [
+    "Alarms A001 and A002 show loss of signal on link L102 endpoints at nms_time.",
+    "Alarms A003, A004, and A005 are downstream ne_unreachable and service_unavailable symptoms caused by the fibre cut on L102.",
+    "Services SRV-901 and SRV-902 are routed over link L102 and are currently unavailable."
+  ],
+  "runbook_steps": [
+    "Inspect physical fiber link L102 for cuts or damage.",
+    "Dispatch field splicing team if physical break is confirmed."
+  ],
+  "proposed_actions": [
+    "Dispatch fiber repair crew to inspect link L102."
+  ],
+  "needs_human": false
+}

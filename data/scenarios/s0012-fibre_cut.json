@@ -1,0 +1,46 @@
+{
+  "scenario_id": "s0012-fibre_cut",
+  "seed": 12,
+  "difficulty": "easy",
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L010",
+      "fault_type": "fibre_cut"
+    }
+  ],
+  "impacted_services": [
+    "SVC004",
+    "SVC005",
+    "SVC014",
+    "SVC016",
+    "SVC021",
+    "SVC025",
+    "SVC027",
+    "SVC028",
+    "SVC035",
+    "SVC038",
+    "SVC039"
+  ],
+  "injected": false,
+  "root_alarm_ids": [
+    "ALM000001",
+    "ALM000002"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007",
+    "ALM000008",
+    "ALM000009",
+    "ALM000010",
+    "ALM000011",
+    "ALM000012",
+    "ALM000013"
+  ],
+  "fault_start": "2026-01-15T14:05:00Z",
+  "window_start": "2026-01-15T12:05:00Z",
+  "window_end": "2026-01-15T14:35:00Z"
+}

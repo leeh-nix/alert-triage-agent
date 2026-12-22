@@ -1,0 +1,41 @@
+{
+  "root_causes": [
+    {
+      "entity_type": "link",
+      "entity_id": "L010",
+      "fault_type": "fibre_cut",
+      "confidence": 1.0
+    }
+  ],
+  "root_alarm_ids": [
+    "ALM000001",
+    "ALM000002"
+  ],
+  "symptom_alarm_ids": [
+    "ALM000003",
+    "ALM000004",
+    "ALM000005",
+    "ALM000006",
+    "ALM000007"
+  ],
+  "impacted_services": [
+    "SVC009",
+    "SVC013",
+    "SVC019",
+    "SVC029",
+    "SVC032"
+  ],
+  "evidence": [
+    "ALM000001 and ALM000002 indicate loss of signal on link L010 between AGG106 and RDM105 at 2026-01-15T10:25:01Z.",
+    "KPI rx_power_dbm for AGG106-P01 drops from ~ -12 dBm to -40 dBm at 2026-01-15T10:25:00Z.",
+    "ALM000003 through ALM000007 are service unavailable alarms triggered as consequences of path failure on L010."
+  ],
+  "runbook_steps": [
+    "Dispatch fibre maintenance team to inspect and repair link L010."
+  ],
+  "proposed_actions": [
+    "Create an emergency ticket for fibre repair on link L010.",
+    "Notify affected customers and internal teams of the outage."
+  ],
+  "needs_human": false
+}
