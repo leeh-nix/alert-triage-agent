@@ -169,3 +169,45 @@ Section numbers (§) refer to `docs/PLAN.md`.
 **Decision:** if `plan` returns no tool calls, the graph asks once more with Gemini's function-calling mode ANY (`require_tool_call=True`), which forces a tool call. In `report`, `needs_human` is forced to true when the budget ran out, when no tool call succeeded, or when the groundedness check finds IDs no tool returned.
 **Alternatives:** always use mode ANY in `plan` (loses the written plan, which is useful in the transcript); treat a tool-less plan as an error and stop.
 **Why:** the first live run (gemini-3.5-flash-lite, 5 scenarios) got 3 right; both misses wrote a plan, called no tools, and went straight to `report`. One then invented a full incident (8 made-up IDs, confidence 1.00) with `needs_human: false`. The groundedness check caught every invented ID, but only as a warning. A report the run cannot back up must never go out as confident.
+
+## 2026-12-22 — Reads and writes are two separate MCP servers
+**Decision:** `netops-mcp` serves the nine read tools; `netops-mcp --writes` serves only the two write tools. The agent investigates against the first. The `execute` node starts the second after a human approved something, and closes it again.
+**Alternatives:** one server with all eleven tools, and the guardrail as the only barrier; one server that checks an approval token.
+**Why:** until someone says yes, no process that could change the NMS is running. The guardrail still checks every call, so a bug in one layer is caught by the other. The cost is starting a second process, about a second, once per approved run.
+
+## 2026-12-22 — Code builds the write actions, not the model
+**Decision:** `agent/actions.py` turns a finished report into actions: one ticket per root cause, then one acknowledgement of the cascade. The model never sees the write tools. No action is proposed when there is no root cause or when the report names an ID no tool returned.
+**Alternatives:** let the model call the write tools and pause on each call.
+**Why:** text injected into an alarm has no write call to hijack, and the arguments are predictable. We lose flexibility (the model cannot suggest acknowledging only some alarms), which is fine with two write tools. The ticket summary still contains model text, so the person approving sees it in full, without terminal control characters.
+
+## 2026-12-22 — Approval is a LangGraph interrupt, per action, and fails closed
+**Decision:** the `approval` node calls `interrupt()` with the full list of actions; the caller resumes with `{approved: [positions], approved_by: name}`. An unreadable answer, an unknown position, a blank name or a missing terminal all count as no. If a write fails, the ones after it do not run.
+**Alternatives:** asking inside the node with `input()`; one yes/no for everything.
+**Why:** with an interrupt the graph does not care who asks: the CLI does today, the API will on Day 7. State is checkpointed in memory, so a paused run is lost if the process ends; Day 7 can swap in a stored checkpointer. Actions stop at the first failure so that alarms are not acknowledged for a ticket that does not exist.
+
+## 2026-12-22 — `approved_by` is a required argument of every write tool
+**Decision:** the write tools' input models need a non-blank `approved_by`, which only the `execute` node fills in. Acknowledgements and ticket evidence go in their own tables (`alarm_acks`, `ticket_alarms`).
+**Why:** a record without a name cannot be made. New tables rather than new columns, because the schema script is all `IF NOT EXISTS`, so scenario databases made before today work without regenerating them.
+
+## 2026-12-22 — Runbook index in memory by default, Qdrant server optional
+**Decision:** use `qdrant-client`, which can also run in memory. The index is built on the first search; with `QDRANT_URL` set, a server filled by `netops-runbooks ingest` is used instead. `sentence-transformers` is an optional extra (`rag`).
+**Alternatives:** Docker Qdrant from the start (§4); Qdrant's on-disk mode, which locks its folder to one process.
+**Why:** 15 runbooks embed in a moment, so there is nothing to install, no ingest step to forget and no stale index. Compose on Day 7 only has to set the variable. PyTorch is large, and the rest of the project does not need it.
+
+## 2026-12-22 — One chunk per heading, with the runbook title in the embedded text
+**Decision:** split at `##`; embed "title. heading, body"; model `all-MiniLM-L6-v2`; no reranker.
+**Alternatives:** fixed-size chunks; a cross-encoder rerank (§9, optional).
+**Why:** each section answers one question, and numbered steps stay together. All runbooks have a section called "Act", so without the title those would look alike. Checked with one query per fault type, twice: by fault name the right runbook comes first 7 times out of 7; from a description of the symptoms it is in the top 3 all 7 times and first in 5. That is 14 queries I wrote next to the runbooks, so it shows the search works, not how good it is. A reranker would be more code for a gain we cannot measure yet.
+
+## 2026-12-22 — Runbook search failing is a note, not an error
+**Decision:** if the model or Qdrant is not available, `search_runbooks` returns no results and a note saying why.
+**Why:** finding the root cause does not depend on runbooks, so a missing one should not cost the agent a retry or the run.
+
+## 2026-12-22 — The contract for the five remaining fault types
+**Decision:** stubs in `sim/faults.py`, contract tests in `tests/test_faults_contract.py`. "Impacted" now means every service a fault touches: down, flapping or degraded. Laser degradation blames the transmitting port although the far end raises the alarm. A flapping link leaves only cleared loss-of-signal alarms, so the cause is in the history. Faults describe KPI effects as `KpiChange` entries, which the scenario writer applies.
+**Alternatives:** each fault writes its own KPI rows.
+**Why:** a fault model stays a description of what happens, and sampling and noise are handled in one place. The definitions are choices, not facts; the tests are the place to change them.
+
+## 2026-12-22 — Noise stays away from the fault and never contradicts a KPI
+**Decision:** background alarms are minor or warning, only on elements the fault did not touch, with causes no fault uses and that we keep no KPI for. 2-4 (light) or 15-30 (heavy), 40% already cleared. Noise and the new traffic KPIs have their own random streams.
+**Why:** noise should be possible to rule out with the tools. A "CPU high" alarm beside a normal CPU series would be a trick question. Separate streams keep each seed's Day 1 alarms and KPIs exactly as they were, and give the same fault with and without noise.

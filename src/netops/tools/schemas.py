@@ -269,7 +269,7 @@ class KpiSeries(BaseModel):
     summary: KpiSummary
 
 
-# --- search_runbooks (stub until Day 4) --------------------------------------------------
+# --- search_runbooks ---------------------------------------------------------------------
 
 
 class SearchRunbooksInput(ToolInput):

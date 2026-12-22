@@ -15,6 +15,7 @@ See DECISIONS.md.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -60,10 +61,18 @@ def _content_text(result: Any) -> str:
     return "\n".join(getattr(c, "text", "") for c in result.content) or "(no content)"
 
 
+# The SDK gives the server only a minimal environment. These are the extra
+# variables runbook search needs. GEMINI_API_KEY is left out on purpose: the
+# server has no use for it.
+SERVER_ENV = ("QDRANT_URL", "NETOPS_RUNBOOKS", "HF_HOME", "HF_HUB_OFFLINE", "HTTPS_PROXY", "HTTP_PROXY",
+              "NO_PROXY", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
+
+
 def stdio_params(db_path: str | Path, writes: bool = False) -> StdioServerParameters:
     """How to launch the NMS server for one scenario database."""
     args = ["-m", "netops.mcp_server", "--db", str(Path(db_path).resolve())]
-    return StdioServerParameters(command=sys.executable, args=[*args, "--writes"] if writes else args)
+    return StdioServerParameters(command=sys.executable, args=[*args, "--writes"] if writes else args,
+                                 env={k: os.environ[k] for k in SERVER_ENV if k in os.environ})
 
 
 @asynccontextmanager

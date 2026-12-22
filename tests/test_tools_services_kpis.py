@@ -3,12 +3,10 @@ import pytest
 from conftest import NOW
 from netops.tools.errors import NotFoundError, ToolInputError
 from netops.tools.kpis import get_kpi_series
-from netops.tools.runbooks import search_runbooks
 from netops.tools.schemas import (
     FindServicesOnInput,
     GetKpiSeriesInput,
     GetServicePathInput,
-    SearchRunbooksInput,
 )
 from netops.tools.services import find_services_on, get_service_path
 
@@ -96,8 +94,3 @@ def test_kpi_series_per_port_metric_needs_port(ro):
 def test_kpi_series_port_must_belong_to_element(ro):
     with pytest.raises(ToolInputError, match="does not belong"):
         get_kpi_series(ro, GetKpiSeriesInput(ne_id="CR1", port_id="AGG1-P2", metric="rx_power_dbm"))
-
-
-def test_runbook_search_is_a_stub_until_day_4(ro):
-    out = search_runbooks(ro, SearchRunbooksInput(query="fibre cut"))
-    assert out.results == [] and "not available" in out.note

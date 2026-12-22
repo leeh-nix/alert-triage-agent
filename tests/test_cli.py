@@ -151,3 +151,11 @@ def test_no_escape_code_reaches_the_terminal_from_a_report(tiny_db):
     cli.print_report({"report": nasty, "usage": Usage(), "tool_calls_made": 0}, out)
     cli.print_update("plan", {"messages": [Message(role="assistant", text="\x1b[8mplan")]}, out)
     assert "\x1b" not in out.getvalue() and "step" in out.getvalue()
+
+
+def test_the_api_key_is_not_passed_to_the_nms_server(tiny_db, monkeypatch):
+    from netops.agent.nms_client import stdio_params
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
+    monkeypatch.setenv("QDRANT_URL", "http://localhost:6333")
+    env = stdio_params(tiny_db).env
+    assert env["QDRANT_URL"] == "http://localhost:6333" and "GEMINI_API_KEY" not in env

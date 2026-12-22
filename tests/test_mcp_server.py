@@ -169,7 +169,9 @@ def test_stdio_transport_lists_and_calls_every_tool(tiny_db):
         with anyio.fail_after(60):  # never hang the suite if the subprocess stalls
             async with Client(params) as client:
                 names = [t.name for t in (await client.list_tools()).tools]
-                results = {name: await client.call_tool(name, args) for name, args in SAMPLE_CALLS.items()}
+                # Not search_runbooks: in a real subprocess it would load the embedding model.
+                results = {name: await client.call_tool(name, args) for name, args in SAMPLE_CALLS.items()
+                           if name != "search_runbooks"}
                 return names, results
 
     names, results = run(go)
