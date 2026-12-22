@@ -101,3 +101,28 @@ def test_report_schema_is_valid_json_schema_for_gemini():
     """Gemini gets the report's JSON Schema; it must at least be a plain object schema."""
     schema = TriageReport.model_json_schema()
     assert schema["type"] == "object" and "root_causes" in schema["properties"]
+
+
+def _capture_config(gemini, monkeypatch):
+    seen = {}
+
+    async def fake_generate_content(*, model, contents, config):
+        seen["config"] = config
+        return types.GenerateContentResponse(candidates=[])
+
+    monkeypatch.setattr(gemini._client.aio.models, "generate_content", fake_generate_content)
+    return seen
+
+
+def test_require_tool_call_sets_function_calling_mode_any(gemini, monkeypatch):
+    from netops.agent.llm import ToolDecl
+    seen = _capture_config(gemini, monkeypatch)
+    decl = ToolDecl(name="list_active_alarms", description="d", parameters={"type": "object"})
+
+    anyio.run(lambda: gemini.generate(system="s", messages=[Message(role="user", text="x")],
+                                      tools=[decl], require_tool_call=True))
+    assert seen["config"].tool_config.function_calling_config.mode == types.FunctionCallingConfigMode.ANY
+
+    anyio.run(lambda: gemini.generate(system="s", messages=[Message(role="user", text="x")], tools=[decl]))
+    assert seen["config"].tool_config is None                      # default: the model may answer in text
+    assert seen["config"].automatic_function_calling.disable is True

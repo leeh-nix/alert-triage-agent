@@ -50,6 +50,9 @@ PLAN = """\
 
 Before calling tools, write a short plan (two to four bullet points). Then call the first tools."""
 
+PLAN_NUDGE = """\
+You wrote a plan but called no tools. Call the first tools now: start with list_active_alarms."""
+
 REFLECT = """
 
 Progress check: {used} of {budget} tool calls used. Look at the evidence so far.

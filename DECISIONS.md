@@ -164,3 +164,8 @@ Section numbers (§) refer to `docs/PLAN.md`.
 ## 2026-12-21 — Default model `gemini-3.8-flash`, overridable
 **Decision:** `GEMINI_MODEL` (or `--model`) picks the model; the default is `gemini-3.8-flash`, the current stable Flash model on Google's models page; temperature 0; the SDK retries 429/5xx with backoff.
 **Why:** Flash is cheap and fast enough for tool calling, and model names change often, so it must be a setting, not code.
+
+## 2026-12-22 — No triage without evidence: nudge after a tool-less plan, and distrust weak reports
+**Decision:** if `plan` returns no tool calls, the graph asks once more with Gemini's function-calling mode ANY (`require_tool_call=True`), which forces a tool call. In `report`, `needs_human` is forced to true when the budget ran out, when no tool call succeeded, or when the groundedness check finds IDs no tool returned.
+**Alternatives:** always use mode ANY in `plan` (loses the written plan, which is useful in the transcript); treat a tool-less plan as an error and stop.
+**Why:** the first live run (gemini-3.5-flash-lite, 5 scenarios) got 3 right; both misses wrote a plan, called no tools, and went straight to `report`. One then invented a full incident (8 made-up IDs, confidence 1.00) with `needs_human: false`. The groundedness check caught every invented ID, but only as a warning. A report the run cannot back up must never go out as confident.
