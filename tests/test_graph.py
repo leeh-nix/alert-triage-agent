@@ -134,13 +134,30 @@ def test_calls_beyond_the_budget_in_one_turn_are_refused(tiny_db):
     assert len([m for m in state["messages"] if m.role == "tool"]) == 3   # every call answered
 
 
-def test_plan_without_tool_calls_goes_straight_to_report(tiny_db):
-    state, llm = triage(tiny_db, [Message(role="assistant", text="nothing to do"), report_msg()])
-    assert state["tool_calls_made"] == 0 and len(llm.requests) == 2
+NO_TOOLS = Message(role="assistant", text="* Plan: list the alarms, then check topology.")
+
+
+def test_plan_without_tool_calls_is_nudged_to_call_a_tool(tiny_db):
+    """Seen live: a model wrote only the plan, and the run reported with no evidence."""
+    state, llm = triage(tiny_db, [NO_TOOLS, fake_tool_call("list_active_alarms"),
+                                  Message(role="assistant", text="done"), report_msg()])
+    assert llm.requests[0]["require_tool_call"] is False
+    assert llm.requests[1]["require_tool_call"] is True              # the retry forces a tool call
+    assert "called no tools" in llm.requests[1]["messages"][-1].text
+    assert [e.name for e in state["tool_log"]] == ["list_active_alarms"]
+    assert state["report"] == GOOD_REPORT
+
+
+def test_a_run_without_evidence_always_needs_a_human(tiny_db):
+    """If even the nudge yields no tool call, the report goes out flagged, whatever the model says."""
+    state, llm = triage(tiny_db, [NO_TOOLS, NO_TOOLS, report_msg()])
+    assert state["tool_calls_made"] == 0 and len(llm.requests) == 3
+    assert state["report"].needs_human is True                     # GOOD_REPORT said False
 
 
 def test_invalid_report_is_retried_once(tiny_db):
-    state, llm = triage(tiny_db, [Message(role="assistant", text="no tools needed"),
+    state, llm = triage(tiny_db, [fake_tool_call("list_active_alarms"),
+                                  Message(role="assistant", text="done"),
                                   Message(role="assistant", text='{"root_causes": "oops"}'),
                                   report_msg()])
     assert state["report"] == GOOD_REPORT and state["report_valid"]
@@ -148,7 +165,8 @@ def test_invalid_report_is_retried_once(tiny_db):
 
 
 def test_two_invalid_reports_give_a_placeholder_that_needs_a_human(tiny_db):
-    state, _ = triage(tiny_db, [Message(role="assistant", text="no tools needed"),
+    state, _ = triage(tiny_db, [fake_tool_call("list_active_alarms"),
+                                Message(role="assistant", text="done"),
                                 Message(role="assistant", text="not json"),
                                 Message(role="assistant", text="still not json")])
     assert state["report_valid"] is False
@@ -160,6 +178,7 @@ def test_ungrounded_ids_are_recorded(tiny_db):
     state, _ = triage(tiny_db, [fake_tool_call("list_active_alarms"),
                                 Message(role="assistant", text="done"), report_msg(invented)])
     assert state["ungrounded_ids"] == ["ALM999"]
+    assert state["report"].needs_human is True   # an invented ID means a human must check
 
 
 def test_initial_state_is_empty():

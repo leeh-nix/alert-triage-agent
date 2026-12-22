@@ -115,10 +115,22 @@ def initial_state(question: str = prompts.DEFAULT_QUESTION) -> TriageState:
 
 async def plan(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
     ctx = runtime.context
+    tools = await ctx.tools.declarations()
     question = Message(role="user", text=prompts.PLAN.format(question=state["question"]))
-    response = await ctx.llm.generate(system=prompts.SYSTEM, messages=[question],
-                                      tools=await ctx.tools.declarations())
-    return {"messages": [question, response.message], "usage": state["usage"] + response.usage}
+    response = await ctx.llm.generate(system=prompts.SYSTEM, messages=[question], tools=tools)
+    new = [question, response.message]
+    usage = state["usage"] + response.usage
+
+    if not response.message.tool_calls:
+        # A triage with no evidence is a guess. Models sometimes stop after
+        # writing the plan, so ask once more, this time requiring a tool call
+        # (Gemini's function-calling mode ANY).
+        nudge = Message(role="user", text=prompts.PLAN_NUDGE)
+        retry = await ctx.llm.generate(system=prompts.SYSTEM, messages=[*new, nudge], tools=tools,
+                                       require_tool_call=True)
+        new += [nudge, retry.message]
+        usage = usage + retry.usage
+    return {"messages": new, "usage": usage}
 
 
 async def act(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
@@ -194,12 +206,15 @@ async def report(state: TriageState, runtime: Runtime[AgentContext]) -> dict:
         parsed = TriageReport(root_causes=[], root_alarm_ids=[], symptom_alarm_ids=[], impacted_services=[],
                               evidence=[f"The model's report failed validation twice: {error}"],
                               needs_human=True)
-    if state.get("stop_reason"):
-        parsed = parsed.model_copy(update={"needs_human": True})
-
     tool_outputs = [e.output for e in state["tool_log"] if e.status == "ok"]
-    return {"report": parsed, "report_valid": valid, "usage": usage,
-            "ungrounded_ids": ctx.guardrails.find_ungrounded_ids(parsed, tool_outputs)}
+    ungrounded = ctx.guardrails.find_ungrounded_ids(parsed, tool_outputs)
+
+    # The model's own needs_human is not trusted when the run itself shows the
+    # report is weak: the budget ran out, no tool call succeeded, or the
+    # report cites IDs that no tool returned.
+    if state.get("stop_reason") or not tool_outputs or ungrounded:
+        parsed = parsed.model_copy(update={"needs_human": True})
+    return {"report": parsed, "report_valid": valid, "usage": usage, "ungrounded_ids": ungrounded}
 
 
 def _short_errors(exc: ValidationError) -> str:

@@ -95,10 +95,12 @@ class ChatModel(Protocol):
         messages: Sequence[Message],
         tools: Sequence[ToolDecl] = (),
         response_schema: type[BaseModel] | None = None,
+        require_tool_call: bool = False,
     ) -> LLMResponse:
         """Return the next assistant message.
 
-        With ``tools``, the model may answer with tool calls. With
+        With ``tools``, the model may answer with tool calls; with
+        ``require_tool_call`` as well, it must call at least one. With
         ``response_schema``, it must answer with JSON text matching the schema
         (the caller still validates it: providers do not always comply).
         """
@@ -123,9 +125,10 @@ class FakeChat:
         self._script = list(script)
         self.requests: list[dict[str, Any]] = []
 
-    async def generate(self, *, system, messages, tools=(), response_schema=None) -> LLMResponse:
+    async def generate(self, *, system, messages, tools=(), response_schema=None,
+                       require_tool_call=False) -> LLMResponse:
         request = {"system": system, "messages": list(messages), "tools": list(tools),
-                   "response_schema": response_schema}
+                   "response_schema": response_schema, "require_tool_call": require_tool_call}
         self.requests.append(request)
         if not self._script:
             raise AssertionError(f"FakeChat ran out of scripted replies after {len(self.requests) - 1}")
@@ -189,7 +192,8 @@ class GeminiChat:
             ),
         )
 
-    async def generate(self, *, system, messages, tools=(), response_schema=None) -> LLMResponse:
+    async def generate(self, *, system, messages, tools=(), response_schema=None,
+                       require_tool_call=False) -> LLMResponse:
         t = self._types
         config = t.GenerateContentConfig(
             system_instruction=system,
@@ -202,6 +206,10 @@ class GeminiChat:
                 t.FunctionDeclaration(name=d.name, description=d.description,
                                       parameters_json_schema=d.parameters)
                 for d in tools])]
+            if require_tool_call:
+                # Mode ANY: the model must answer with function calls, not text.
+                config.tool_config = t.ToolConfig(
+                    function_calling_config=t.FunctionCallingConfig(mode=t.FunctionCallingConfigMode.ANY))
         if response_schema is not None:
             config.response_mime_type = "application/json"
             config.response_json_schema = response_schema.model_json_schema()
