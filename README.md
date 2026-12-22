@@ -10,14 +10,47 @@ Detection produces alerts; triaging those alerts is the next problem. This proje
 
 _(Draft: rewrite in your own words.)_
 
-Status: **Day 3** — simulator foundation (schema, topology generator, two fault types with ground truth), nine read tools served over MCP, and a LangGraph agent (plan → act → reflect → report) on Gemini with a CLI. See `docs/PLAN.md` for the full plan and `DECISIONS.md` for design choices.
+Status: **Day 4**. The agent triages a scenario end to end from the command line: it reads the network through tools, looks up a runbook, reports, and asks before it writes anything. Five of the seven fault types are still stubs, and there are no evaluation numbers yet. See `docs/PLAN.md` for the plan and `DECISIONS.md` for design choices.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    you([You]) -->|netops-triage| plan
+    subgraph agent [Agent: LangGraph state machine]
+        plan --> act --> reflect
+        reflect -->|needs more evidence| act
+        reflect --> report --> approval
+        approval -->|approved| execute
+    end
+    approval <-->|"y / N for each action"| you
+    act -->|MCP over stdio| reads[Read server<br/>9 tools]
+    execute -->|MCP over stdio| writes[Write server<br/>2 tools]
+    reads -->|read-only connection| db[(NMS database<br/>SQLite)]
+    reads --> rb[(Runbooks<br/>Qdrant)]
+    writes --> db
+    sim[Simulator] --> db
+    sim --> truth[/Ground truth JSON<br/>never shown to the agent/]
+```
+
+- **Simulator** (`sim/`): builds a 40-80 element network from a seed, breaks something, and writes what the NMS would see. The right answer goes to a separate file.
+- **Tools** (`tools/`, `mcp_server.py`): plain functions over SQLite with Pydantic inputs and outputs, served over MCP.
+- **Agent** (`agent/`): an explicit graph, so every step is a function that can be tested with a scripted model. Guardrails check every tool call: step budget, argument validation, approval, and whether the report's IDs really appeared in a tool result.
+- **Runbooks** (`rag/`, `data/runbooks/`): 15 short documents, one chunk per heading, searched by meaning.
+
+### How a write is kept behind a human
+
+1. The model is never offered the write tools. Code, not the model, turns the finished report into proposed actions.
+2. A write the model tries anyway is refused by a guardrail, and the server it talks to does not have that tool.
+3. The graph pauses. You see each action with all its arguments, and anything but `y` is a no.
+4. Only then does the agent start the write server, and run exactly what you approved. Your name is stored with every write.
 
 ## Run locally
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,rag]"       # rag: the embedding model for runbook search (brings in PyTorch)
 pytest
 
 # Generate a scenario and print its alarms
@@ -32,19 +65,29 @@ Inspect the database with any SQLite browser, or:
 sqlite3 data/scenarios/s0007-fibre_cut.db "SELECT * FROM alarms ORDER BY raised_at;"
 ```
 
+Add `--noise light` or `--noise heavy` for unrelated background alarms.
+
 ## MCP server
 
-The read tools (alarms, inventory, topology, services, KPIs, runbook search stub) are served over MCP (stdio) against one scenario database:
+The read tools (alarms, inventory, topology, services, KPIs, runbook search) are served over MCP (stdio) against one scenario database:
 
 ```bash
 netops-mcp --db data/scenarios/s0007-fibre_cut.db
 ```
 
-Every tool uses a read-only database connection. Write tools (tickets, acknowledgements) come later, behind a human approval gate.
+Every one of them uses a read-only database connection. The two write tools (`create_incident_ticket`, `acknowledge_alarms`) are only there when the server is started with `--writes`, and then it has nothing else. The agent does that after you approve something. If you connect another MCP client with `--writes`, the approval step is not in between.
+
+## Runbook search
+
+```bash
+netops-runbooks search "link keeps going up and down"
+```
+
+The first search downloads the embedding model (about 90 MB). The index is built in memory; to keep it on a Qdrant server instead, set `QDRANT_URL` and run `netops-runbooks ingest`. Without the `rag` extra the agent still works, and leaves the runbook steps out.
 
 ## Triage agent
 
-The agent is a LangGraph state machine: **plan** (read the question, choose first tools) → **act** (run tool calls over MCP, each checked by the guardrails) → **reflect** (enough evidence? else back to act, within a step budget) → **report** (a validated `TriageReport`). The CLI launches the MCP server for one scenario and streams each step:
+The agent is a LangGraph state machine: **plan** (read the question, choose first tools) → **act** (run tool calls over MCP, each checked by the guardrails) → **reflect** (enough evidence? else back to act, within a step budget) → **report** (a validated `TriageReport`) → **approval** (you decide) → **execute** (what you approved). The CLI launches the MCP server for one scenario and streams each step:
 
 ```bash
 cp .env.example .env               # then put your GEMINI_API_KEY in .env
@@ -52,7 +95,16 @@ netops-sim --seed 11 --fault fibre_cut
 netops-triage --scenario s0011-fibre_cut --show-truth
 ```
 
-`--show-truth` prints the ground truth after the run, for comparison; the agent never sees it. The agent refuses to start until `agent/guardrails.py` is implemented.
+`--read-only` stops after the report. Without a terminal to ask at, nothing is approved.
+
+`--show-truth` prints the ground truth after the run, for comparison; the agent never sees it.
+
+## Limitations
+
+- All data is synthetic, and the fault models are simplified: no protection switching, one fault at a time, a snapshot instead of a live network.
+- The approval name is whatever the CLI is given; there is no login.
+- One LLM provider (Gemini).
+- No evaluation yet, so no claim about accuracy.
 
 ## Development note
 

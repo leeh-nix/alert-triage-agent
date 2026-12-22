@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import zlib
+
 from netops.agent.answer import RootCause, TriageReport
 from netops.agent.graph import Guardrails
 from netops.agent.guardrails import GuardrailViolation
@@ -35,3 +38,21 @@ GOOD_REPORT = TriageReport(
 
 def report_msg(report: TriageReport = GOOD_REPORT) -> Message:
     return Message(role="assistant", text=report.model_dump_json())
+
+
+class WordCountEmbedder:
+    """Counts words into a fixed number of slots: texts that share words get similar vectors.
+
+    Enough to test the search code without downloading a model.
+    """
+
+    dimension = 512
+
+    def embed(self, texts):
+        vectors = []
+        for text in texts:
+            v = [0.0] * self.dimension
+            for word in re.findall(r"[a-z]+", text.lower()):
+                v[zlib.crc32(word.encode()) % self.dimension] += 1.0
+            vectors.append(v)
+        return vectors

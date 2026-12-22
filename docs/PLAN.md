@@ -190,6 +190,8 @@ tickets(
   ticket_id TEXT PRIMARY KEY, created_at TEXT, title TEXT,
   root_cause_entity TEXT, summary TEXT, status TEXT, approved_by TEXT
 )
+ticket_alarms(ticket_id TEXT, alarm_id TEXT)                              -- the evidence of a ticket
+alarm_acks(alarm_id TEXT PRIMARY KEY, acknowledged_at TEXT, acknowledged_by TEXT)
 ```
 
 Ground truth lives in `data/scenarios/<id>.json`, never in the database the agent can query.

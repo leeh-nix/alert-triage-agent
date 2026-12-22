@@ -1,4 +1,4 @@
-"""MCP server exposing the NMS read tools (docs/PLAN.md §2, §7).
+"""MCP server exposing the NMS tools (docs/PLAN.md §2, §7).
 
 Run it against one scenario database, over stdio::
 
@@ -22,8 +22,11 @@ How a call flows:
    result with our message, so the model can correct itself. Any other
    exception is a bug: the SDK hides its text from the client and logs it.
 
-Write tools (tickets, acknowledgements) are not registered here; they arrive
-on Day 4 behind the approval gate.
+**Reads and writes are two separate servers.** By default only the read tools
+exist. With ``--writes`` the server offers only the two write tools, over a
+read-write connection. The agent investigates against the first and starts the
+second only after a human has approved something, so until then no process that
+could change the NMS is running.
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ from __future__ import annotations
 import argparse
 import inspect
 import os
+import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -39,9 +44,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from netops.db.store import connect_readonly
+from netops.db.store import connect_for_writes, connect_readonly
 from netops.tools.errors import ToolInputError
-from netops.tools.registry import READ_TOOLS, ToolSpec
+from netops.tools.registry import READ_TOOLS, WRITE_TOOLS, ToolSpec
 
 SERVER_NAME = "netops-nms"
 INSTRUCTIONS = (
@@ -51,6 +56,9 @@ INSTRUCTIONS = (
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                             open_world_hint=False)
+WRITE_INSTRUCTIONS = "Tools that change the NMS. Call them only for actions a human has approved."
+WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
+                         open_world_hint=False)
 
 
 def _signature_from_model(model: type[BaseModel], returns: type[BaseModel]) -> inspect.Signature:
@@ -70,13 +78,13 @@ def _signature_from_model(model: type[BaseModel], returns: type[BaseModel]) -> i
     return inspect.Signature(params, return_annotation=returns)
 
 
-def _make_handler(spec: ToolSpec, db_path: Path):
+def _make_handler(spec: ToolSpec, db_path: Path, connect: Callable[[Path], sqlite3.Connection]):
     def handler(**kwargs: Any) -> BaseModel:
         params = spec.input_model(**kwargs)
         # A connection per call: tool calls run in worker threads, and a
         # sqlite3 connection must not be shared across threads. Opening one is
         # cheap next to an LLM round trip.
-        conn = connect_readonly(db_path)
+        conn = connect(db_path)
         try:
             return spec.fn(conn, params)
         except ToolInputError as exc:
@@ -90,31 +98,34 @@ def _make_handler(spec: ToolSpec, db_path: Path):
     return handler
 
 
-def build_server(db_path: str | Path) -> MCPServer:
-    """An MCP server whose read tools query the scenario database at ``db_path``."""
+def build_server(db_path: str | Path, writes: bool = False) -> MCPServer:
+    """An MCP server over the scenario database: the read tools, or (``writes``) the write tools."""
     path = Path(db_path).resolve()
     if not path.exists():
         raise FileNotFoundError(f"NMS database not found: {path}")
-    server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
-    for spec in READ_TOOLS:
+    server = MCPServer(SERVER_NAME, instructions=WRITE_INSTRUCTIONS if writes else INSTRUCTIONS)
+    connect = connect_for_writes if writes else connect_readonly
+    for spec in WRITE_TOOLS if writes else READ_TOOLS:
         server.add_tool(
-            _make_handler(spec, path),
+            _make_handler(spec, path, connect),
             name=spec.name,
             description=spec.description,
-            annotations=READ_ONLY,
+            annotations=WRITES if writes else READ_ONLY,
             structured_output=True,
         )
     return server
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Serve the NMS read tools over MCP (stdio).")
+    parser = argparse.ArgumentParser(description="Serve the NMS tools over MCP (stdio).")
     parser.add_argument("--db", default=os.environ.get("NETOPS_DB"),
                         help="scenario database (default: $NETOPS_DB)")
+    parser.add_argument("--writes", action="store_true",
+                        help="serve the write tools instead of the read tools (the agent's approval step uses this)")
     args = parser.parse_args(argv)
     if not args.db:
         parser.error("pass --db or set NETOPS_DB")
-    build_server(args.db).run("stdio")
+    build_server(args.db, writes=args.writes).run("stdio")
 
 
 if __name__ == "__main__":

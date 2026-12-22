@@ -7,7 +7,6 @@ careful engineer (or the agent) to reach the ground truth.
 import pytest
 
 from netops.db.store import connect_readonly
-from netops.sim.faults import FAULT_TYPES
 from netops.sim.scenarios import generate_scenario
 from netops.tools.alarms import list_active_alarms
 from netops.tools.common import nms_now
@@ -16,7 +15,7 @@ from netops.tools.services import find_services_on
 from netops.tools.topology import get_neighbors
 
 
-@pytest.fixture(params=[(seed, fault) for seed in (3, 11) for fault in FAULT_TYPES])
+@pytest.fixture(params=[(seed, fault) for seed in (3, 11) for fault in ("fibre_cut", "node_power_failure")])
 def scenario(request, tmp_path):
     seed, fault = request.param
     truth = generate_scenario(seed, fault, tmp_path)

@@ -85,6 +85,20 @@ CREATE TABLE IF NOT EXISTS tickets (
     approved_by       TEXT
 );
 
+-- The alarms a ticket rests on.
+CREATE TABLE IF NOT EXISTS ticket_alarms (
+    ticket_id TEXT NOT NULL REFERENCES tickets(ticket_id),
+    alarm_id  TEXT NOT NULL REFERENCES alarms(alarm_id),
+    PRIMARY KEY (ticket_id, alarm_id)
+);
+
+-- Acknowledged = someone has seen it and is on it. The alarm itself stays active.
+CREATE TABLE IF NOT EXISTS alarm_acks (
+    alarm_id        TEXT PRIMARY KEY REFERENCES alarms(alarm_id),
+    acknowledged_at TEXT NOT NULL,
+    acknowledged_by TEXT NOT NULL
+);
+
 -- Indexes for the queries the read tools will make (Day 2).
 CREATE INDEX IF NOT EXISTS idx_ports_ne        ON ports(ne_id);
 CREATE INDEX IF NOT EXISTS idx_links_a         ON links(a_port);

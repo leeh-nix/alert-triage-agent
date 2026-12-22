@@ -63,7 +63,8 @@ def test_graph_shape():
     graph = build_graph().get_graph()
     edges = {(e.source, e.target) for e in graph.edges}
     assert {("__start__", "plan"), ("plan", "act"), ("act", "reflect"), ("reflect", "act"),
-            ("reflect", "report"), ("plan", "report"), ("report", "__end__")} <= edges
+            ("reflect", "report"), ("plan", "report"), ("report", "__end__"),
+            ("report", "approval"), ("approval", "execute"), ("approval", "__end__"), ("execute", "__end__")} <= edges
 
 
 def test_several_calls_in_one_turn_all_run_in_order(tiny_db):
@@ -186,6 +187,6 @@ def test_initial_state_is_empty():
     assert s["question"] == "q" and s["messages"] == [] and s["tool_calls_made"] == 0
 
 
-@pytest.mark.parametrize("node", ["plan", "act", "reflect", "report"])
+@pytest.mark.parametrize("node", ["plan", "act", "reflect", "report", "approval", "execute"])
 def test_every_node_is_registered(node):
     assert node in build_graph().get_graph().nodes

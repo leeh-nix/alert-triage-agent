@@ -1,14 +1,18 @@
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from netops.db.store import connect_readonly
-from netops.sim.faults import FAULT_TYPES
+from netops.sim.faults import KpiChange
 from netops.sim.scenarios import ScenarioTruth, generate_scenario
 
+# The two outage faults. The Day 4 faults behave differently and have their own contract tests.
+OUTAGE_FAULTS = ("fibre_cut", "node_power_failure")
 
-@pytest.fixture(params=FAULT_TYPES)
+
+@pytest.fixture(params=OUTAGE_FAULTS)
 def scenario(request, tmp_path):
     truth = generate_scenario(11, request.param, tmp_path)
     return truth, tmp_path / f"{truth.scenario_id}.db", tmp_path / f"{truth.scenario_id}.json"
@@ -86,3 +90,34 @@ def test_cli_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "s0002-fibre_cut" in out and "loss_of_signal" in out
     assert json.loads((tmp_path / "s0002-fibre_cut.json").read_text())["seed"] == 2
+
+
+def test_kpi_changes_shape_the_series():
+    start = datetime(2026, 1, 15, 9, 0, tzinfo=timezone.utc)
+    at = lambda minutes: start + timedelta(minutes=minutes)
+    ramp = KpiChange("N", "P", "rx_power_dbm", start, to=-30.0, ramp=timedelta(minutes=20))
+    assert [ramp.apply(at(m), -10.0) for m in (-5, 0, 10, 20, 60)] == [-10.0, -10.0, -20.0, -30.0, -30.0]
+    spike = KpiChange("N", "P", "packet_loss_pct", start, to=8.0, until=at(5))
+    assert [spike.apply(at(m), 0.0) for m in (-5, 0, 5)] == [0.0, 8.0, 0.0]
+
+
+def test_every_linked_port_reports_traffic_kpis(tmp_path):
+    truth = generate_scenario(11, "fibre_cut", tmp_path)
+    conn = connect_readonly(tmp_path / f"{truth.scenario_id}.db")
+    linked = conn.execute("SELECT 2 * COUNT(*) FROM links").fetchone()[0]
+    for metric in ("utilization_pct", "packet_loss_pct", "latency_ms"):
+        assert conn.execute("SELECT COUNT(DISTINCT port_id) FROM kpis WHERE metric = ?",
+                            (metric,)).fetchone()[0] == linked
+
+
+def test_cli_explains_a_fault_that_is_not_written_yet(tmp_path, capsys, monkeypatch):
+    from netops.sim import faults, scenarios
+
+    def stub(*args):
+        raise NotImplementedError("faults.congestion: yours to write")
+
+    monkeypatch.setitem(faults.FAULT_MODELS, "congestion", stub)
+    with pytest.raises(SystemExit):
+        scenarios.main(["--seed", "2", "--fault", "congestion", "--out", str(tmp_path)])
+    assert "yours to write" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())

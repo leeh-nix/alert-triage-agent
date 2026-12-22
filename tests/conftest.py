@@ -101,3 +101,16 @@ def ro(tiny_db):
     conn = connect_readonly(tiny_db)
     yield conn
     conn.close()
+
+
+@pytest.fixture(scope="session")
+def word_index():
+    from fakes import WordCountEmbedder
+    from netops.rag.retrieve import build_local_index
+    return build_local_index(WordCountEmbedder())
+
+
+@pytest.fixture(autouse=True)
+def runbook_search_without_a_model(monkeypatch, word_index):
+    """No test loads the embedding model by accident. test_runbooks.py loads it on purpose."""
+    monkeypatch.setattr("netops.tools.runbooks.open_index", lambda: word_index)
